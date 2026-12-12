@@ -342,8 +342,17 @@ if (-not $Root -or -not (Test-Path -LiteralPath $Root)) {
 $rootFull = (Get-Item -LiteralPath $Root).FullName.TrimEnd('\')
 $exts = @('.lnk', '.url', '.exe', '.appref-ms')
 
-$files = Get-ChildItem -LiteralPath $rootFull -Recurse -Force -File -ErrorAction SilentlyContinue |
-         Where-Object { $exts -contains $_.Extension.ToLower() }
+# 只读两层：根目录的文件 + 根目录下一级子文件夹里的文件。
+# 第二层以下不再深入 —— 分类只看第一层文件夹名，结构稳定、可预测。
+$files = New-Object System.Collections.ArrayList
+foreach ($f in (Get-ChildItem -LiteralPath $rootFull -Force -File -ErrorAction SilentlyContinue)) {
+    if ($exts -contains $f.Extension.ToLower()) { [void]$files.Add($f) }
+}
+foreach ($d in (Get-ChildItem -LiteralPath $rootFull -Force -Directory -ErrorAction SilentlyContinue)) {
+    foreach ($f in (Get-ChildItem -LiteralPath $d.FullName -Force -File -ErrorAction SilentlyContinue)) {
+        if ($exts -contains $f.Extension.ToLower()) { [void]$files.Add($f) }
+    }
+}
 
 $list = New-Object System.Collections.ArrayList
 

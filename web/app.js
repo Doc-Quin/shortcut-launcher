@@ -1066,33 +1066,53 @@ async function loadRootPath() {
 
 function bindRootPick() {
   const btn = $('#root-pick');
+  const inp = $('#root-path');
   if (!btn) return;
-  btn.onclick = async () => {
-    btn.disabled = true;
-    const old = btn.textContent;
-    btn.textContent = '选择中';
+
+  const mount = async (path) => {
+    if (!path) return;
+    toast('正在按这个文件夹扫描…', 'ok', 2500);
     try {
-      const r = await fetch('/api/pick-folder', { headers: { 'X-Menu-Key': '1' } }).then(x => x.json());
-      if (!r.path) { toast('已取消', '', 1200); return; }
-      const el = $('#root-path');
-      if (el) el.value = r.path;
-      toast('正在按新文件夹扫描…', 'ok', 2000);
       const r2 = await fetch('/api/set-root', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Menu-Key': '1' },
-        body: JSON.stringify({ root: r.path }),
+        body: JSON.stringify({ root: path }),
       }).then(x => x.json());
-      if (!r2.ok) { toast('扫描失败：' + (r2.error || ''), 'err', 6000); return; }
+      if (!r2.ok) { toast('挂载失败：' + (r2.error || ''), 'err', 7000); return; }
+      inp.value = r2.root || path;
       DATA = await api('/api/apps');
       ASSET_VER = String(DATA.meta.builtAt || '').replace(/\D/g, '');
       renderSide();
       selectGroup('all', true);
-      toast('已挂载 · ' + r2.count + ' 个条目', 'ok', 2200);
+      toast('已挂载 · ' + r2.count + ' 个条目 · 重启后自动扫描此路径', 'ok', 3200);
     } catch (e) {
       toast('失败：' + e.message, 'err', 6000);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = old;
     }
   };
+
+  btn.onclick = async () => {
+    btn.disabled = true;
+    const oldText = btn.textContent;
+    btn.textContent = '等待选择…';
+    try {
+      const r = await fetch('/api/pick-folder', { headers: { 'X-Menu-Key': '1' } }).then(x => x.json());
+      if (!r.path) {
+        toast('没选到文件夹。也可以直接把路径粘贴到左边的输入框，按回车挂载', '', 5000);
+        return;
+      }
+      await mount(r.path);
+    } catch (e) {
+      toast('打开选择框失败：' + e.message, 'err', 6000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = oldText;
+    }
+  };
+
+  // 手动输入路径 → 回车挂载
+  if (inp) {
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); mount(inp.value.trim()); }
+    });
+  }
 }

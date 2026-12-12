@@ -40,24 +40,38 @@ UI_JSON = os.path.join(BASE, "data", "ui.json")
 # ============ 用户挂载的程序文件夹 ============
 def pick_folder_dialog() -> str:
     """弹系统文件夹选择框，返回选中的路径（取消返回空串）"""
-    ps = (
-        "Add-Type -AssemblyName System.Windows.Forms;"
-        "$f = New-Object System.Windows.Forms.FolderBrowserDialog;"
-        "$f.Description = '选择存放快捷方式的文件夹（里面的子文件夹名会成为分类）';"
-        "$f.ShowNewFolderButton = $false;"
-        "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }"
-    )
+    tmp = os.path.join(DATA, "_pick_folder.ps1")
+    ps = r'''
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$f = New-Object System.Windows.Forms.FolderBrowserDialog
+$f.Description = "选择你的快捷方式集合文件夹（里面的子文件夹名会成为分类）"
+$f.ShowNewFolderButton = $false
+$f.RootFolder = [System.Environment+SpecialFolder]::Desktop
+if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+    [Console]::Out.WriteLine($f.SelectedPath)
+}
+'''
     try:
+        os.makedirs(DATA, exist_ok=True)
+        with open(tmp, "w", encoding="utf-8-sig") as f:
+            f.write(ps)
         r = subprocess.run(
-            ["powershell", "-NoProfile", "-STA", "-Command", ps],
-            capture_output=True, text=True, timeout=180,
-            creationflags=CREATE_NO_WINDOW,
+            ["powershell", "-NoProfile", "-NoLogo", "-STA", "-ExecutionPolicy", "Bypass", "-File", tmp],
+            capture_output=True, text=True, timeout=300,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         out = (r.stdout or "").strip().splitlines()
-        return out[-1].strip() if out else ""
+        path = out[-1].strip() if out else ""
+        log(f"pick-folder stdout={r.stdout!r} stderr={r.stderr!r}")
+        return path
     except Exception as e:
         log(f"pick-folder error: {e}")
         return ""
+    finally:
+        try: os.remove(tmp)
+        except Exception: pass
 
 
 def run_build_at(root: str) -> tuple[bool, str]:
