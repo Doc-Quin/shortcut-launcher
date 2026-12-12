@@ -2,6 +2,43 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.7.3 — 「常用优先」重启后失效：usage 被冻在启动那一刻（2026-12-13）
+
+复现路径：开常用优先 → 打开 Everything（触发置顶）→ 关程序 → 再开 → **常用优先和置顶全没了**。
+
+两个独立的 bug 叠在一起：
+
+**① `usage` 是 const IIFE，永不重读**
+
+```js
+const usage = (() => JSON.parse(localStorage.getItem(LS_KEY) || '{}'))();
+```
+
+`boot()` 里 `restoreSettings()` 把 `ui.json` 的用量表写进 localStorage 时，这个 IIFE 早就执行完了——它永远握着**启动那一刻**的内容。而那一瞬间 localStorage 还是空的（或者上一次的残留），所以重启后 `computeByUsage` 把每个程序的分数都算成 0，等于按名称排。
+
+改成 `let usage` + `reloadUsage()`，在 `await restoreSettings()` **之后**调一次。
+
+**② 启动程序后清快照，等于自杀**
+
+```js
+if (favFirstOn()) {
+  localStorage.removeItem(APPORDER_KEY);   // ← 这里
+  selectGroup(curGroup, true);
+}
+```
+
+清掉快照就得靠 `computeByUsage` 重算，而分数是 `n * 1000 + t/1e9`——刚点的这个 `n=1`，只有 1000 分，和另一个「只点过一次但时间更早」的项同分，排序退回名称序。用户看到的正是「点了 Everything，结果整盘顺序散了」。
+
+改成「把它在快照里挪到第一位，其余项相对顺序不动」：
+
+```js
+const snap = loadAppOrder();
+const i = snap.indexOf(app.id);
+if (i > 0) { snap.splice(i, 1); snap.unshift(app.id); saveAppOrder(snap); }
+else if (i < 0) { snap.unshift(app.id); saveAppOrder(snap); }
+```
+
+这样「点谁谁置顶」是精确的，而且不需要重算整盘。
 ### v1.7.2 — ui.json 竞态：设置回默认的真凶（2026-12-13）
 
 `write_ui()` 之前是 `open(UI_JSON, "w")` 直接覆盖。写入的那一瞬间文件被截断成 0 字节，此时任何并发的 `read_ui()` 都只能拿到 `{}`——而 `/api/set-ui` 是「读 → 合并本次字段 → 写回」，拿到 `{}` 就意味着**写回去的只有这一次改动的那个键**，其余全部消失。

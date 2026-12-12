@@ -82,9 +82,15 @@ let cols = 1;
 let escArm = 0;
 let toastTimer = null;
 
-const usage = (() => {
-  try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch { return {}; }
-})();
+/* 用量表。
+   注意：这里不能是 const IIFE —— boot() 里 restoreSettings() 把 ui.json 的
+   值写进 localStorage 时它早就构造完了，永远hold着启动那一刻的（空）内容，
+   于是「常用优先」重启后一律失效。改成 let + 可重载，restoreSettings 之后调一次。 */
+let usage = {};
+function reloadUsage() {
+  try { usage = JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch (e) { usage = {}; }
+}
+reloadUsage();
 
 function saveUsage() {
   try { persistSetting(LS_KEY, JSON.stringify(usage)); } catch { }
@@ -219,6 +225,7 @@ async function boot() {
 // 重启时以 data\ui.json 为准：先把它读进来再渲染，避免先闪一帧默认值。
   // 本地文件读取只要几毫秒，不值得为这点时间去赌缓存一致性。
   const _restored = await restoreSettings();
+  reloadUsage();      // ui.json 的用量表刚写进 localStorage，必须重新读一次
   applyCardLook();
   applyWallSettings();
   applyShowName();
@@ -599,9 +606,20 @@ async function launch(app, node) {
       saveUsage();
 
       // 常用优先开着的时候，「刚打开的这个」应该立刻排到最前面。
-      // 否则要等下次重启/换分类才重排，用户看到的是「点了没反应」。
+      // 不能清快照 —— 清了就要靠 computeByUsage 重算，而它的分数是 n*1000，
+      // 刚点的这个 n=1，跟另一个只点过一次的项同分，顺序直接退回名称序。
+      // 正确做法：把它在快照里挪到第一位，其余项相对顺序不动。
       if (favFirstOn()) {
-        try { localStorage.removeItem(APPORDER_KEY); } catch (e) {}
+        const snap = loadAppOrder();
+        if (snap.length) {
+          const i = snap.indexOf(app.id);
+          if (i > 0) { snap.splice(i, 1); snap.unshift(app.id); saveAppOrder(snap); }
+          else if (i < 0) { snap.unshift(app.id); saveAppOrder(snap); }
+        } else {
+          // 还没有快照（第一次开常用优先）：让它按用量算一次并落快照
+          computeByUsage(APPS.slice());
+          saveAppOrder(APPS.map(a => a.id));
+        }
         const cur = curGroup;
         selectGroup(cur, true);
       }
