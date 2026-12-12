@@ -256,11 +256,9 @@ function arrangeGroups(list) {
   const all = list.find(g => g.key === 'all');
   const rest = list.filter(g => g.key !== 'all');
 
-  // 默认排序：数量降序，同数量按中文拼音
-  const byDefault = rest.slice().sort((x, y) => {
-    if (y.count !== x.count) return y.count - x.count;
-    return String(x.label).localeCompare(String(y.label), 'zh-Hans-CN');
-  });
+  // 默认排序：只按名字。数字优先，其余按拼音 A-Z（numeric 让「2xx」排在「10xx」前面）
+  const byName = (x, y) => String(x.label).localeCompare(String(y.label), 'zh-Hans-CN', { numeric: true });
+  const byDefault = rest.slice().sort(byName);
 
   let ordered = byDefault;
   if (Array.isArray(saved) && saved.length) {
@@ -270,8 +268,7 @@ function arrangeGroups(list) {
       const rx = rank.has(x.key) ? rank.get(x.key) : 9999;
       const ry = rank.has(y.key) ? rank.get(y.key) : 9999;
       if (rx !== ry) return rx - ry;
-      if (y.count !== x.count) return y.count - x.count;
-      return String(x.label).localeCompare(String(y.label), 'zh-Hans-CN');
+      return byName(x, y);
     });
   }
 
