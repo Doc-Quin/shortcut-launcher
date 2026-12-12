@@ -592,6 +592,8 @@ function onCardClick(app, node, idx) {
   }
 }
 
+let _pendingRank = false;   // 常用优先的重排延后到动画播完
+
 async function launch(app, node) {
   if (node) {
     if (node.classList.contains('launching')) return;
@@ -623,8 +625,10 @@ async function launch(app, node) {
           computeByUsage(full);
           saveAppOrder(full.map(a => a.id));
         }
-        const cur = curGroup;
-        selectGroup(cur, true);
+        // 重排放到动画之后做 —— 立刻重排会重建整个 #grid，
+        // 卡片瞬间重绘，看起来就是「遮罩退出 → 应用置顶 → 再打勾」。
+        // 正确顺序：遮罩覆盖 → 转圈 → 打勾 → 遮罩退出 → 再重排。
+        _pendingRank = true;
       }
       // 只有进程真的出现才打勾：轮询 /api/proc-status，最多等 12 秒
       if (node) {
@@ -634,16 +638,46 @@ async function launch(app, node) {
         const MAX_TRIES = 50;      // 50 × 300ms ≈ 15s
         let finished = false;
 
+        // 上面 selectGroup(cur, true) 会重建 #grid，原来的 node 已经是孤儿了。
+        // 每次用之前都按 data-id 重新找一次活的卡片。
+        const liveNode = () =>
+          document.querySelector('#grid .card[data-id="' + app.id + '"]') || node;
+
+        // 动画要保证播完，不能因为进程起得快就被跳过：
+        //   进程比 MIN_SPIN_MS 快  → 等转圈播完，再打勾
+        //   进程比 MIN_SPIN_MS 慢  → 转圈一直转到进程出现，然后打勾
+        //   打勾固定 HOLD_MS，到点才淡出
+        const MIN_SPIN_MS = 900;
+        const HOLD_MS = 1500;
+        const t0 = Date.now();
+
         const finish = (ok) => {
           if (finished) return;
           finished = true;
-          node.classList.remove('launching');
-          if (ok) {
-            node.classList.add('done');
-            setTimeout(() => node.classList.remove('done'), 1300);
-          } else {
-            toast('已发起启动，但没检测到 ' + (exe || '目标进程'), 'err', 3600, node);
+          const el = liveNode();
+          if (!ok) {
+            el.classList.remove('launching');
+            toast('已发起启动，但没检测到 ' + (exe || '目标进程'), 'err', 3600, el);
+            return;
           }
+          const wait = Math.max(0, MIN_SPIN_MS - (Date.now() - t0));
+          setTimeout(() => {
+            const live = liveNode();
+            live.classList.remove('launching');
+            // 强制回流一次，确保 .done 的 transition 真的从头开始
+            void live.offsetWidth;
+            live.classList.add('done');
+            clientLog('done 已加: ' + app.name + ' wait=' + wait + 'ms');
+            setTimeout(() => {
+              const alive = document.querySelector('#grid .card[data-id="' + app.id + '"]');
+              if (alive) alive.classList.remove('done');
+              // 打勾和遮罩一起淡出之后，才允许重排（常用优先把刚点的挪到首位）
+              if (_pendingRank) {
+                _pendingRank = false;
+                selectGroup(curGroup, true);
+              }
+            }, HOLD_MS);
+          }, wait);
         };
 
         const tick = async () => {

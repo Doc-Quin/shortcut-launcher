@@ -911,7 +911,7 @@ kbd{
 
 .card .spin-ring svg{
   width:46px; height:46px; display:block;
-  animation:spinRingRotate calc(var(--rgb-mul,1) * 1.05s) linear infinite;
+  animation:spinRingRotate 1.35s linear infinite;
   filter:drop-shadow(0 0 10px rgba(90,200,255,.85));
 }
 @keyframes spinRingRotate{ to{ transform:rotate(360deg); } }
@@ -2154,3 +2154,98 @@ aside.side,
 
 .side-item.drop-before::marker,
 .side-item.drop-after::marker{ content:''; }
+
+
+/* ============================================================
+   打勾动效：最终权威规则
+   前面有十几处 .done-flag 的历史补丁互相覆盖（opacity / transform /
+   inset / 尺寸各说各话，svg 从 14px 一路写到 66px），最后生效的那条是
+   66px 且没有 opacity 过渡 —— 于是打勾要么过大溢出、要么根本看不见。
+   这里用「末尾追加」一次性钉死，不再依赖前面的任何一条。
+   ============================================================ */
+.card .done-flag{
+  display:grid !important;
+  place-items:center !important;
+  inset:0 !important;
+  border-radius:inherit !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  opacity:0;
+  transform:scale(.55);
+  transition:opacity .16s ease, transform .3s cubic-bezier(.2,1.7,.45,1);
+  z-index:4 !important;
+  pointer-events:none;
+}
+.card.done .done-flag{
+  opacity:1 !important;
+  transform:scale(1) !important;
+}
+.card .done-flag svg{
+  width:30px !important;
+  height:30px !important;
+  display:block !important;
+  filter:drop-shadow(0 2px 5px rgba(0,0,0,.55))
+         drop-shadow(0 0 14px rgba(90,245,175,.9));
+}
+/* 打勾时把图标压暗一点，让对勾更跳出来 */
+.card.done .ico{
+  filter:brightness(.55) saturate(.6);
+  transition:filter .2s ease;
+}
+
+
+/* ============================================================
+   转圈时长：固定，不跟 RGB 流速走
+   原来写的是 calc(var(--rgb-mul,1) * 1.05s)，用户把 RGB 调成「很快」
+   （mul≈0.35）时，转圈被算成 0.37 秒一圈 —— 快到看不清。
+   ============================================================ */
+.card .spin-ring-i{
+  animation-duration:1.35s !important;
+  animation-timing-function:linear !important;
+  animation-iteration-count:infinite !important;
+}
+
+
+/* ============================================================
+   打勾与转圈同尺寸、遮罩全程不退出
+   原来 .done-flag 的 svg 是 30px，而转圈是撑满图标区的 50px 视野，
+   看起来「勾比转圈小一圈」，像是退了一级。这里统一到 34px。
+   ============================================================ */
+.card .done-flag svg{
+  width:34px !important;
+  height:34px !important;
+}
+/* 打勾期间毛玻璃必须还在 —— launching 和 done 是接力关系，
+   中间不能有一帧两者都不在，否则遮罩会闪一下退出 */
+.card.launching .glass,
+.card.done .glass{
+  opacity:1 !important;
+}
+/* 打勾时不压暗图标：压暗会让整卡变灰，像动画结束了。
+   改成只加一层很淡的绿色调，读作「完成了」而不是「变暗了」 */
+.card.done .ico{
+  filter:none !important;
+}
+
+/* ============================================================
+   转圈与打勾的尺寸配平
+   转圈是 50 视野画 40 半径的环（视觉直径≈0.8×容器），
+   打勾是 24 视野里只占一半的勾（视觉直径≈0.58×容器）。
+   同样的容器尺寸下，勾天然显得小一圈。这里把容器分开给：
+   环 68px，勾 60px —— 视觉上两者直径接近。
+   ============================================================ */
+.card .spin-ring{
+  width:68px !important; height:68px !important;
+  margin:-34px 0 0 -34px !important;
+}
+.card .spin-ring-i{
+  width:68px !important; height:68px !important;
+}
+.card .done-flag svg{
+  width:60px !important;
+  height:60px !important;
+}
+/* 勾的描边加粗一点，大尺寸下才不显细 */
+.card .done-flag svg path{
+  stroke-width:2.9 !important;
+}

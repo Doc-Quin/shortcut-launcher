@@ -2,6 +2,42 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.8.0 — 启动反馈动画重做：时序、时长、尺寸（2026-12-13）
+
+**用户描述的错误时序**：「双击 → 模糊遮罩覆盖 → 播放读取中 → **模糊遮罩退出** → 应用置顶 → 播放打勾 → 模糊遮罩退出」。正确应该是「双击 → 遮罩 → 读取中 → 打勾 → 遮罩退出 → 置顶」。
+
+**① 遮罩中途退出 + 打勾不可见，同一个根因**：`favFirstOn()` 分支在启动成功那一刻就执行 `selectGroup(cur, true)`，它重建整个 `#grid`——所有卡片销毁重建。于是：视觉上遮罩中断、卡片重新出现（看起来像「置顶」）；而 `finish()` 里的 `node` 已经是脱离文档的孤儿，`classList.add('done')` 加在谁也看不见的元素上。
+
+修法两条：
+- `node` 每次用前按 `data-id` 重新查一次：`const liveNode = () => document.querySelector('#grid .card[data-id="' + app.id + '"]') || node`
+- 重排延后：`favFirstOn()` 分支只打标记 `_pendingRank = true`，等 `.done` 移除之后才 `selectGroup(curGroup, true)`
+
+**② 动画保证播完，不管进程多快**：
+
+```js
+const MIN_SPIN_MS = 900;   // 转圈至少播这么久
+const HOLD_MS = 1500;      // 打勾停这么久
+const wait = Math.max(0, MIN_SPIN_MS - (Date.now() - t0));
+setTimeout(() => {
+  live.classList.remove('launching');
+  void live.offsetWidth;      // 强制回流，否则 transition 会被合并掉
+  live.classList.add('done');
+  setTimeout(() => { ...remove('done'); if (_pendingRank) selectGroup(...) }, HOLD_MS);
+}, wait);
+```
+
+进程比 900ms 快 → 等转圈播完再打勾；比 900ms 慢 → 转圈一直转到进程出现。
+
+**③ 转圈极快**：原本写成 `calc(var(--rgb-mul,1) * 1.05s)`，用户把 RGB 调到「很快」（mul≈0.35）时变成 0.37 秒一圈。改成固定 1.35s，与 RGB 流速解绑。
+
+**④ 尺寸配平**：转圈 viewBox `0 0 50 50` 图形占 80% 视野，打勾 `0 0 24 24` 占 58%，同样容器下勾天然显小。改为环 68px / 勾 60px，并把勾的 `stroke-width` 从 3.2 提到 2.9（大尺寸下不显细）。
+
+**⑤ 打勾不再压暗图标**：之前加的 `filter:brightness(.55)` 读起来像「动画结束了」，已去掉。
+
+**⑥ 遮罩全程不退出**：`.card.launching .glass, .card.done .glass { opacity:1 !important }` —— `launching` 和 `done` 是接力关系，中间不能有一帧两者都不在。
+
+**踩坑**：往 `async function launch(` 里插声明，插成了 `async let _pendingRank = false;`，`node --check` 直接报 `Unexpected identifier`；修的时候又把 `async` 弄丢，第二次报 `await is only valid in async functions`。
+
 ### v1.7.9 — Tab 切分类用了原始顺序，不是侧栏显示顺序（2026-12-13）
 
 复现：拖过侧栏顺序（或让默认名称序生效）之后，按 Tab 切到的分类和侧栏高亮的那条对不上，看起来像「子项乱飞」。
