@@ -1038,7 +1038,8 @@ def main() -> None:
 
     # 端口：先找空闲口；若被本程序的另一个实例占用，直接把窗口拉起来就好
     port = 0
-    for p in range(47823, 47863):
+    _base = int(os.environ.get("MENU_PORT") or 47823)
+    for p in range(_base, _base + 40):
         if port_free(p):
             port = p
             break
