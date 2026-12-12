@@ -1,6 +1,7 @@
 #requires -Version 5.1
 # Fixes build.ps1 BOM (editors strip it, PS5.1 then reads UTF-8 as GBK and chokes
 # on the Chinese comments) and then runs it. Use this wrapper after editing build.ps1.
+param([string]$Root = '')
 $ErrorActionPreference = 'Stop'
 $f = Join-Path $PSScriptRoot 'build.ps1'
 $c = [System.IO.File]::ReadAllText($f, [System.Text.Encoding]::UTF8)
@@ -11,4 +12,4 @@ if ($errs.Count) {
     $errs | Select-Object -First 3 | ForEach-Object { "ERR $($_.Extent.StartLineNumber): $($_.Message)" }
     exit 1
 }
-& $f
+if ([string]::IsNullOrWhiteSpace($Root)) { & $f } else { & $f -Root $Root }

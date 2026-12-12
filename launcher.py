@@ -48,6 +48,8 @@ def pick_folder_dialog() -> str:
     log("pick_folder: 准备弹框")
     tmp = os.path.join(DATA, "_pick_folder.ps1")
     ps = r'''
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
