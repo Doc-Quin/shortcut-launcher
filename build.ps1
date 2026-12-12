@@ -1,3 +1,8 @@
+﻿# 中文路径与输出兼容：PowerShell 默认按系统代码页(GBK)输出，
+# Python 端按 UTF-8 解码会乱码，这里强制统一成 UTF-8。
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+
 ﻿#requires -Version 5.1
 <#
   扫描快捷方式目录 → data\apps.json + data\icons\*.png

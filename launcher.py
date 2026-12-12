@@ -86,7 +86,7 @@ $owner.Close()
             timeout=300,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        got = (r.stdout or b"").decode("utf-8", "ignore").strip()
+        got = _decode_out(r.stdout).strip()
         log("pick_folder: 返回 " + (got or "(空/取消)"))
         return got
     except Exception:
@@ -158,6 +158,21 @@ def ensure_root() -> bool:
     return False
 
 LIB_JSON = os.path.join(DATA, "library.json")
+
+
+
+def _decode_out(b) -> str:
+    """统一解码子进程输出：优先 UTF-8，失败退回系统代码页(GBK)，再不行忽略。"""
+    if not b:
+        return ""
+    if isinstance(b, str):
+        return b
+    for enc in ("utf-8", "gbk", "cp936"):
+        try:
+            return b.decode(enc)
+        except Exception:
+            continue
+    return b.decode("utf-8", "replace")
 
 
 def read_lib() -> dict:

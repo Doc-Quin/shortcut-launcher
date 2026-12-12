@@ -141,3 +141,44 @@ Invoke-RestMethod http://127.0.0.1:47823/api/apps | ConvertTo-Json -Depth 3
 - 改 `build.ps1` 后跑一次 `rebuild.ps1`，确认输出 `APPS: N -> ...`
 - 改完前端至少用无头截图看一眼，别只看代码
 - `data/` 不进版本库
+---
+
+## 典型问题：中文路径的编解码（踩过最多次的一个）
+
+Windows 上 Python ↔ PowerShell ↔ VBScript 三方传递路径，**默认编码各不相同**，中文会静默变成乱码，而且不报错——只是路径找不到。
+
+| 环节 | 默认编码 | 症状 |
+| --- | --- | --- |
+| PowerShell 输出到管道 | 系统代码页（中文系统 = GBK/cp936） | `D:\快捷方式` 变成 `D:\ݷʽ` |
+| Python `subprocess` 读管道 | 按 UTF-8 解码 | 同上，乱码 |
+| VBScript `CreateTextFile` | ASCII，非 ASCII 字符直接丢失 | 路径被截断 |
+| PowerShell 脚本文件本身 | 无 BOM 的 UTF-8 会被 PS5.1 当成 GBK 读 | 中文注释导致 `ParserError` |
+
+### 统一的处理约定
+
+1. **所有 `.ps1` 脚本**开头强制 UTF-8 输出，并且**必须存成 UTF-8 with BOM**：
+```powershell
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+```
+
+2. **Python 侧所有子进程输出**统一走一个解码函数，不要散落 `.decode("utf-8")`：
+```python
+def _decode_out(b) -> str:
+    if not b: return ""
+    if isinstance(b, str): return b
+    for enc in ("utf-8", "gbk", "cp936"):
+        try: return b.decode(enc)
+        except Exception: continue
+    return b.decode("utf-8", "replace")
+```
+
+3. **写临时脚本**一律 `encoding="utf-8-sig"`（带 BOM）；**读解析结果**如果是 VBScript 写的，用 `utf-16`（它的 `CreateTextFile(p, True, True)` 第三参数是 Unicode）。
+
+4. **路径参数**一律用 `-LiteralPath` 而不是 `-Path`，避免 `[` `]` 这类字符被当通配符。
+
+5. **`rebuild.ps1` 这类包装脚本要转发参数**。曾经因为它写死 `& $f`，`-Root` 被吞掉，`build.ps1` 退回自动探测扫了错的目录——用户看到的症状是「挂载后分类全变成英文的 Games/Tools」。
+
+### 排查方法
+
+日志里看 `pick_folder: 返回 <路径>` 这一行。如果路径里的中文变成了方块或怪字符，就是编码没对齐，而不是选择框有问题。
