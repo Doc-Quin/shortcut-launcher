@@ -167,7 +167,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.5.5"
+APP_VERSION = "1.5.6"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -1010,7 +1010,12 @@ class Handler(BaseHTTPRequestHandler):
                         STATE["scan_err"] = "" if ok else (out[-1500:] or "扫描失败")
                         if ok:
                             STATE["apps"] = None      # 让下次读盘
-                            STATE["scan_count"] = len(STATE.get("apps") or [])
+                            # 计数必须直接读盘：这里 apps 刚被置空，走缓存只会数到 0
+                            try:
+                                with open(APPS_JSON, "r", encoding="utf-8") as _af:
+                                    STATE["scan_count"] = len(json.load(_af).get("apps") or [])
+                            except Exception:
+                                STATE["scan_count"] = 0
                     log("后台扫描完成 ok=%s count=%s" % (ok, STATE.get("scan_count")))
                 except Exception:
                     with LCK:
