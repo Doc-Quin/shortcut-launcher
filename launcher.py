@@ -116,6 +116,9 @@ def auto_detect_root() -> str:
     desk = os.path.join(home, "Desktop")
     cands = [
         os.path.join(desk, "快捷方式"),
+        os.path.join(home, "OneDrive", "Desktop", "快捷方式"),
+        os.path.join(home, "OneDrive", "桌面", "快捷方式"),
+        os.path.join(home, "桌面", "快捷方式"),
         os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs"),
         desk,
     ]
@@ -164,7 +167,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.4.3"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 

@@ -213,6 +213,8 @@ async function boot() {
   applySideState();
   checkRootInvalid();
   setTimeout(() => checkUpdate(true), 1200);
+  const _vt = document.getElementById('ver-top');
+  if (_vt && DATA.meta && DATA.meta.version) _vt.textContent = 'v' + DATA.meta.version;
   const _vn = document.getElementById('ver-num');
   if (_vn && DATA.meta && DATA.meta.version) _vn.textContent = 'v' + DATA.meta.version;
   bindSideToggle();
