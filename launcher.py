@@ -101,10 +101,10 @@ def run_build_at(root: str) -> tuple[bool, str]:
         r = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
              "-File", script, "-Root", root],
-            capture_output=True, text=True, timeout=900,
+            capture_output=True, timeout=900,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        return r.returncode == 0, (r.stdout or "") + (r.stderr or "")
+        return r.returncode == 0, _decode_out(r.stdout) + _decode_out(r.stderr)
     except Exception as e:
         return False, str(e)
 
@@ -167,7 +167,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.4.5"
+APP_VERSION = "1.4.6"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -830,10 +830,17 @@ class Handler(BaseHTTPRequestHandler):
             with LCK:
                 apps = STATE["apps"]
                 meta = {
-        "rootInvalid": bool(STATE.get("root_invalid")),
-        "version": APP_VERSION,
-        "repo": REPO_URL,"root": STATE["root"], "builtAt": STATE["builtAt"],
-                        "port": STATE["port"], "count": len(apps)}
+                    "rootInvalid": bool(STATE.get("root_invalid")),
+                    "version": APP_VERSION,
+                    "repo": REPO_URL,
+                    "root": read_lib().get("root") or STATE.get("root") or "",
+                    "builtAt": STATE["builtAt"],
+                    "port": STATE["port"],
+                    "count": len(apps),
+                    "scanning": bool(STATE.get("scanning")),
+                    "scanOk": STATE.get("scan_ok"),
+                    "scanErr": STATE.get("scan_err") or "",
+                }
             # 分组：目录类（dir:xxx）按出现顺序排前面，内置类按固定顺序跟在后面
             groups = []
             seen = set()
@@ -982,7 +989,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
         if path == "/api/set-root":
-            body = self._read_json()
+            # body 已在 do_POST 开头解析过，这里不能再读一次（rfile 已空，会卡死）
             root = (body.get("root") or "").strip()
             if not root or not os.path.isdir(root):
                 self._json({"ok": False, "error": "目录不存在：" + root})
@@ -1003,7 +1010,7 @@ class Handler(BaseHTTPRequestHandler):
                         STATE["scan_err"] = "" if ok else (out[-1500:] or "扫描失败")
                         if ok:
                             STATE["apps"] = None      # 让下次读盘
-                            STATE["scan_count"] = len(current_apps())
+                            STATE["scan_count"] = len(STATE.get("apps") or [])
                     log("后台扫描完成 ok=%s count=%s" % (ok, STATE.get("scan_count")))
                 except Exception:
                     with LCK:

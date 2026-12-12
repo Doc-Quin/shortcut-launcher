@@ -2,6 +2,17 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.4.6 — 挂载彻底修好（2026-12-12）
+
+「切换文件夹又 Failed to fetch」连着挖出三个独立 bug，每个都足以让挂载失败：
+
+- **`_read_json` 是个不存在的函数**：`/api/set-root` 里写 `body = self._read_json()`，但整个文件没有这个方法（`do_POST` 开头已经解析过 body）。调用即 `AttributeError` → handler 崩 → 连接被断开 → 前端 `Failed to fetch`。现在直接用外层已解析的 `body`。
+- **`meta` 缺扫描状态字段**：`scanning` / `scanOk` / `scanErr` 三个键之前插到了一个不存在的位置，`/api/apps` 的 meta 里根本没有。前端 `waitScanDone()` 永远看不到 `scanning` 变 false，只能超时。现已补齐。
+- **`current_apps` 也不存在**：后台线程里写 `len(current_apps())` → `NameError` → `scan_ok=False`、`scan_err="后台扫描异常"`，表现为「扫描失败」但没有任何具体原因。改成 `len(STATE.get("apps") or [])`。
+
+另外 `run_build_at` 去掉了 `text=True`——PowerShell 现在强制输出 UTF-8（v1.3.2 的改动），而 `text=True` 会用系统 GBK 解码，中文一时的输出就直接 `UnicodeDecodeError`。统一走 `_decode_out()`（UTF-8 → GBK 回退）。
+
+实测：`set-root` 立刻返回 `{ok:true, scanning:true}`，约 10 秒后 `scanOk=true`、74 条目、分组全对。
 ### v1.4.5 — 文档与代码对齐（2026-12-12）
 
 README 里几处说明停留在旧版本，已按实际行为改正：
