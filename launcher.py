@@ -250,7 +250,7 @@ def _refresh_update_cache() -> None:
         log("update-check 刷新异常:\n" + traceback.format_exc())
 
 
-def check_update() -> dict:
+def check_update(force: bool = False) -> dict:
     """先读钉子（本地缓存），有就立刻返回；同时后台刷新一次。
 
     这样每次打开都能马上显示，不用等网络；网络失败也不影响已钉住的结果。
@@ -273,6 +273,16 @@ def check_update() -> dict:
             info["hasUpdate"] = True
             info["cached"] = True
             info["checkedAt"] = cage.get("checkedAt", "")
+    # 手动点击（force）时不只刷后台，直接同步拿一次结果
+    if force:
+        _refresh_update_cache()
+        cage2 = read_update_cache()
+        latest2 = cage2.get("latest") or ""
+        info["latest"] = latest2
+        info["hasUpdate"] = bool(latest2) and _ver_tuple(latest2) > _ver_tuple(APP_VERSION)
+        info["cached"] = False
+        info["checkedAt"] = cage2.get("checkedAt", "")
+        return info
     # 后台静默刷新，不阻塞本次响应
     threading.Thread(target=_refresh_update_cache, daemon=True).start()
     return info
@@ -815,7 +825,8 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/update-check":
-            self._json(check_update())
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            self._json(check_update(force=bool(qs.get("force"))))
             return
 
         if path == "/api/library":
