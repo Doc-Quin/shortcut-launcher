@@ -1018,6 +1018,21 @@ async function restoreUi() {
 const _persistTimers = Object.create(null);
 const _pendingUi = Object.create(null);
 
+/* 关键配置专用：写 localStorage + 立刻发请求，绝不等合并窗口。
+   开关类「点一下就结束」的操作都用它 —— 用户点完常常马上关窗口，
+   合并窗口里那次请求还没发出去就被杀了，下次打开就回到默认值。 */
+function saveNow(key, value) {
+  try { window.localStorage.setItem(key, String(value)); } catch (e) {}
+  delete _pendingUi[key];
+  clearTimeout(_persistTimers[key]);
+  return fetch('/api/set-ui', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Menu-Key': '1' },
+    body: JSON.stringify({ [key]: value }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
 /* ui.json 是唯一真相：所有设置直接写文件，浏览器内存只做临时缓存。
    重启时一定以文件为准，所以强杀进程、换机器都不会丢。 */
 function _flushUi() {
@@ -1310,7 +1325,10 @@ function bindSortOpt() {
   if (!cb) return;
   cb.checked = favFirstOn();
   cb.onchange = e => {
-    try { persistSetting(FAV_KEY, e.target.checked ? '1' : '0'); } catch (err) {}
+    const v = e.target.checked ? '1' : '0';
+    // 开关是「下次打开必须还是这个状态」的关键配置，不能进 80ms 合并队列——
+    // 用户点完往往马上关窗口，合并窗口里那次请求还没发出去就被杀了。
+    saveNow(FAV_KEY, v);
     // 打开 = 清快照重算一次；关闭 = 丢掉快照，立刻回名称序。
     try { localStorage.removeItem(APPORDER_KEY); } catch (err) {}
     const cur = curGroup;

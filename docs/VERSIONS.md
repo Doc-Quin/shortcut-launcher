@@ -2,6 +2,25 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.7.6 — 开关类配置改为「立刻落盘」（2026-12-13）
+
+用户报的现象是**开关状态本身**不保持：这次运行关掉，下次打开又是开的；反过来也一样。
+
+根因不在 ui.json 的写入（v1.7.2 的原子写没问题），而在**写入时机**：`persistSetting` 把同 key 的请求压进一个 80ms 的合并窗口，用户点完开关往往马上关窗口，`beforeunload` 的 keepalive 兜底也不一定来得及，那次 POST 就丢了。
+
+新增 `saveNow(key, value)`：写 localStorage → 清掉该 key 的合并队列 → 立刻 `fetch(..., { keepalive: true })`。按钮/开关这类「点一下就结束、之后不会再动」的配置一律走它。
+
+```js
+cb.onchange = e => {
+  const v = e.target.checked ? '1' : '0';
+  saveNow(FAV_KEY, v);     // 不进 80ms 合并
+  ...
+};
+```
+
+**顺序坑**：`saveNow` 里用到 `_pendingUi` / `_persistTimers`，这两个是 `const`，必须定义在 `saveNow` **之前**——第一次插错位置（插在 1020 行、定义在 1032 行），`node --check` 通得过但运行时会 TDZ 报错，整个 boot 链断掉。已重排到 `_pendingUi` 之后。
+
+验证：写入 0 → 强杀重启 → 读回 0；写入 1 → 强杀重启 → 读回 1。
 ### v1.7.5 — 日志只留两份：上一次 + 本次（2026-12-13）
 
 `data\launcher.log` 之前是纯追加，跑几个月就是几百 MB 的流水账。按需求改成**只保留两次会话**：
