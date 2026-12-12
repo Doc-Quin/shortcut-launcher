@@ -397,8 +397,48 @@ foreach ($f in $files) {
 
     $bmp = $null
 
+    # 0) UWP / Store 应用：快捷方式没有 IconLocation，TargetPath 为空，
+    #    真正的目标是 AppUserModelID（形如 PackageFamilyName!AppId）。
+    #    图标要从包安装目录的 assets\Square44x44Logo.targetsize-256*.png 取。
+    # 注意：IconLocation 对 UWP 快捷方式是 ",0"（非空！），不能拿它当判据，只看 TargetPath。
+    if ([string]::IsNullOrWhiteSpace($target)) {
+        try {
+            $lnkTarget = $null
+            $sh = New-Object -ComObject Shell.Application
+            $item = $sh.Namespace((Split-Path $f.FullName -Parent)).ParseName($f.Name)
+            if ($item -and $item.IsLink) { $lnkTarget = [string]$item.GetLink.Target.Path }
+            if ($lnkTarget -match '^([^!]+)\!') {
+                $pfn = $Matches[1]
+                $pkg = Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq $pfn } | Select-Object -First 1
+                if ($pkg -and $pkg.InstallLocation) {
+                    $cand = Get-ChildItem (Join-Path $pkg.InstallLocation 'assets') -Filter 'Square44x44Logo.targetsize-*.png' -ErrorAction SilentlyContinue |
+                            Sort-Object { [int](($_.BaseName -split 'targetsize-')[1] -split '_')[0] } -Descending |
+                            Select-Object -First 1
+                    if ($cand) {
+                        $srcPng = $cand.FullName
+                        # 用 System.Drawing 缩到 256 并裁掉透明边
+                        Add-Type -AssemblyName System.Drawing
+                        $srcBmp = [System.Drawing.Image]::FromFile($srcPng)
+                        $side = [Math]::Max($srcBmp.Width, $srcBmp.Height)
+                        $sq = New-Object System.Drawing.Bitmap 256, 256
+                        $gg = [System.Drawing.Graphics]::FromImage($sq)
+                        $gg.InterpolationMode = 'HighQualityBicubic'
+                        $gg.Clear([System.Drawing.Color]::Transparent)
+                        $gg.DrawImage($srcBmp, 0, 0, 256, 256)
+                        $gg.Dispose()
+                        $srcBmp.Dispose()
+                        $bmp = $sq
+                        Write-Output ("    UWP 图标: " + $f.BaseName)
+                    }
+                }
+            }
+        } catch {
+            Write-Output ("    UWP 失败: " + $f.BaseName + " - " + $_.Exception.Message)
+        }
+    }
+
     # 1) IconLocation 指向的资源
-    if ($iconLoc) {
+    if ($null -eq $bmp -and $iconLoc) {
         $parts = $iconLoc -split ','
         $locPath = $parts[0].Trim('"').Trim()
         $locIdx = 0

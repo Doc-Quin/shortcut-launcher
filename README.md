@@ -146,7 +146,7 @@ MIT
 
 ## 版本
 
-当前 **v1.6.1**。完整变更记录在 [docs/VERSIONS.md](docs/VERSIONS.md)，每个版本的改动、原因和踩过的坑都记在里面。
+当前 **v1.6.2**。完整变更记录在 [docs/VERSIONS.md](docs/VERSIONS.md)，每个版本的改动、原因和踩过的坑都记在里面。
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。发版前跑一次：
 

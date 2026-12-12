@@ -189,7 +189,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.6.1"
+APP_VERSION = "1.6.2"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -709,6 +709,13 @@ def _apply_app_icon():
                     )
                 if h:
                     C.windll.user32.SendMessageW(hwnd, WM_SETICON, which, h)
+                    # 任务栏按钮读的是窗口类图标（GCLP_HICON / GCLP_HICONSM），
+                    # 只设 WM_SETICON 动不到它，任务栏会一直显示 python.exe 的图标。
+                    try:
+                        slot = -14 if which == 1 else -34
+                        C.windll.user32.SetClassLongPtrW(hwnd, slot, h)
+                    except Exception:
+                        pass
             log("窗口图标已设为 icon.ico")
             return
         _t.sleep(0.05)
@@ -1233,6 +1240,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    # 必须在创建任何窗口之前声明 —— 窗口一出现任务栏就已经按 python.exe 分组了，
+    # 事后再设 AppUserModelID 改不回来。
+    try:
+        import ctypes as _C
+        _C.windll.shell32.SetCurrentProcessExplicitAppUserModelID("YG.LaunchMenu.1")
+    except Exception:
+        pass
     os.makedirs(DATA, exist_ok=True)
     log("=" * 60)
     log("启动器进程 PID=%d" % os.getpid())

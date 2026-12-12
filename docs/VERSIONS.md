@@ -2,6 +2,12 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.6.2 — UWP 图标、任务栏图标、rebuild 读 root（2026-12-13）
+
+- **UWP / Store 应用图标**：`ChatGPT.lnk` 这类快捷方式 `TargetPath` 为空、`IconLocation` 是 `",0"`（**非空**，所以拿它当判据永远不会进分支）。唯一可靠的判据是 `TargetPath` 为空，此时用 `Shell.Application.ParseName(...).GetLink.Target.Path` 拿到 AppUserModelID（`OpenAI.Codex_2p2nqsd0c76g0!App`）→ 拆出 PackageFamilyName → `Get-AppxPackage` 取 `InstallLocation` → 读 `assets\Square44x44Logo.targetsize-256*.png` → 用 System.Drawing 缩到 256 写进 icons。
+- **任务栏图标**：`WM_SETICON` 只改窗口标题栏，任务栏按钮读的是**窗口类图标**。补 `SetClassLongPtrW(hwnd, GCLP_HICON=-14 / GCLP_HICONSM=-34, h)`。另外 `SetCurrentProcessExplicitAppUserModelID` 必须挪到 `main()` **最开头**——窗口一出现任务栏就已按 `python.exe` 分组，事后再设改不回来。
+- **`rebuild.ps1` 读 root**：之前不传 `-Root`，`build.ps1` 的 `Pick-Root` 一路回退到「开始菜单\程序」，扫出 50 条英文分类（Games/Tools/Accessibility）。现在先从 `data\library.json` 读已挂载的 root，读不到才回退探测。
+- **踩坑**：用 PowerShell 的 `-replace` 往脚本里插 `$target` 这类变量会被**字符串插值吃空**，变成 `IsNullOrWhiteSpace()` 直接报错。改脚本一律走 Node/Python，别用 PowerShell 的字符串替换写 PowerShell 代码。
 ### v1.6.1 — WebView2 模式的三个窗格细节（2026-12-13）
 
 - **隐藏控制台**：`python.exe` 必须真实持有控制台，edgechromium 后端的 COM 才能初始化；但用户不该看见黑框。做法是建窗后起一个短命线程反复 `ShowWindow(GetConsoleWindow(), SW_HIDE)`（控制台窗口是异步创建的，只调一次会藏空）。`.vbs` 同步改成 `Run(..., 7, ...)` 最小化启动做双保险。
