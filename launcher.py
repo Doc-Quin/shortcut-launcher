@@ -189,7 +189,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.7.6"
+APP_VERSION = "1.7.7"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -404,6 +404,47 @@ def write_ui(d):
 
 # ---------------------------------------------------------------- 分组
 # 顺序即左侧栏顺序；先查精确名覆盖表，再看子目录，再按关键词，全不中归「其他」
+
+
+def patch_ui(patch: dict) -> dict:
+    """在**同一把锁**里完成「读 → 改 → 写」。
+
+    这是 v1.7.7 修的核心：之前 /api/set-ui 是
+        ui = read_ui()      # 加锁，读完就放
+        ui.update(body)
+        write_ui(ui)        # 再加锁，写
+    两次加锁之间有空隙。用户点开关时前端常连着发好几个 set-ui
+    （favfirst 一条、apporder 两条），后来的那个请求读到的还是**改之前**的
+    快照，合并后写回去就把前一个请求的改动覆盖掉了 —— 日志里能看到
+    「收到 favfirst = 1」，磁盘上却还是 0。
+
+    现在整段持锁，后来的请求必然读到前一个已经落盘的结果。
+    """
+    with UI_LOCK:
+        # 内部不再调 read_ui / write_ui（Lock 不可重入）
+        try:
+            with open(UI_JSON, "r", encoding="utf-8") as f:
+                raw = f.read()
+            cur = json.loads(raw) if raw.strip() else {}
+            if not isinstance(cur, dict):
+                cur = {}
+        except Exception:
+            cur = {}
+
+        cur.update(patch or {})
+
+        try:
+            os.makedirs(os.path.dirname(UI_JSON), exist_ok=True)
+            tmp = UI_JSON + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(cur, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, UI_JSON)
+        except Exception:
+            log("patch_ui 写盘失败:\n" + traceback.format_exc())
+
+        return cur
 NAME_OVERRIDE = {
     "steam": "game",          # steam:// 链接太多，靠名字兜住本体
     "blender": "create",      # 虽然是 steam 装的，但它是创作软件
@@ -1181,14 +1222,21 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "url": ui["bg"]})
             return
 
+        if path == "/api/client-log":
+            body = self._read_json()
+            log("client: " + str(body.get("msg") or "")[:300])
+            self._json({"ok": True})
+            return
+
         if path == "/api/set-ui":
-            ui = read_ui()
-            for k, v in body.items():
-                if k == "bg":
-                    ui[k] = v
-                else:
-                    ui[k] = v
-            write_ui(ui)
+            # 逐个 key 打日志：排查「开关自己变回默认」这类问题，
+            # 必须能从日志看出「是谁在什么时候把 1 改回了 0」。
+            for _k, _v in body.items():
+                _vs = str(_v)
+                if len(_vs) > 60:
+                    _vs = _vs[:57] + "..."
+                log("set-ui 收到 %s = %s" % (_k, _vs))
+            ui = patch_ui({k: v for k, v in body.items() if k != "ok"})
             self._json({"ok": True, **ui})
             return
 

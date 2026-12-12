@@ -2,6 +2,45 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.7.7 — 真正的元凶：read-modify-write 不在同一把锁里（2026-12-13）
+
+日志终于把它钉死了：
+
+```
+01:55:41  set-ui 收到 startmenu.favfirst.v1 = 1
+01:55:41  set-ui 收到 startmenu.apporder.v1 = [...]
+01:55:41  set-ui 收到 startmenu.apporder.v1 = [...]
+01:55:42  WebView2 窗口已关闭，退出
+```
+
+请求**收到了 1**，磁盘上却还是 `favfirst = '0'`。
+
+原因：`/api/set-ui` 是
+
+```python
+ui = read_ui()      # 加锁 → 读完就解锁
+ui.update(body)
+write_ui(ui)        # 再加锁 → 写
+```
+
+**两次加锁之间有空隙**。点一下开关，前端立刻连发三条请求（favfirst 一条 + apporder 两条）。第一条把 favfirst 改成 1；第二条读到的还是**改之前**的快照（favfirst=0），合并 apporder 后写回去，把 1 覆盖成 0。原子写（v1.7.2）只保证「写的时候不出现半截文件」，管不了「后写的覆盖先写的」。
+
+修法：新增 `patch_ui(patch)`，把**读 → 改 → 写整段放进同一把锁**：
+
+```python
+def patch_ui(patch: dict) -> dict:
+    with UI_LOCK:
+        cur = json.loads(raw) if raw.strip() else {}
+        cur.update(patch or {})
+        # tmp + flush + fsync + os.replace
+        return cur
+```
+
+`/api/set-ui` 改调 `patch_ui`，`read_ui`/`write_ui` 保留给其它只读/整写场景。
+
+**为什么之前几轮没抓到**：v1.7.3/1.7.4 修的是前端的排序逻辑（usage 冻住、子集覆盖快照），那些确实是 bug，但和「开关回默认」不是同一条链。这一轮加了 `/api/set-ui` 逐 key 日志 + `/api/client-log`，才把「收到 1 却没落盘」这个矛盾暴露出来。
+
+**压测**：10 条并发（5 条 apporder + 1 条 favfirst + 4 条 cardradius）同时打进去，`favfirst` 保持 `'1'`，`cardradius` 是 `'50'`（最后完成的那个），`apporder` 76 条完整，总键数 13 不变。
 ### v1.7.6 — 开关类配置改为「立刻落盘」（2026-12-13）
 
 用户报的现象是**开关状态本身**不保持：这次运行关掉，下次打开又是开的；反过来也一样。

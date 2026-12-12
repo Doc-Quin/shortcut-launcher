@@ -1015,6 +1015,17 @@ async function restoreUi() {
 
 
 /* 设置同时写后端 ui.json，避免 Edge 被强杀时 localStorage 没落盘 */
+function clientLog(msg) {
+  try {
+    fetch('/api/client-log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Menu-Key': '1' },
+      body: JSON.stringify({ msg: String(msg) }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch (e) {}
+}
+
 const _persistTimers = Object.create(null);
 const _pendingUi = Object.create(null);
 
@@ -1324,8 +1335,9 @@ function bindSortOpt() {
   const cb = $('#opt-fav');
   if (!cb) return;
   cb.checked = favFirstOn();
-  cb.onchange = e => {
-    const v = e.target.checked ? '1' : '0';
+  const applyFav = (checked) => {
+    const v = checked ? '1' : '0';
+    clientLog('fav toggle -> ' + v);
     // 开关是「下次打开必须还是这个状态」的关键配置，不能进 80ms 合并队列——
     // 用户点完往往马上关窗口，合并窗口里那次请求还没发出去就被杀了。
     saveNow(FAV_KEY, v);
@@ -1333,8 +1345,19 @@ function bindSortOpt() {
     try { localStorage.removeItem(APPORDER_KEY); } catch (err) {}
     const cur = curGroup;
     selectGroup(cur, true);
-    toast('排序 · ' + (e.target.checked ? '常用优先' : '按名称首字母'), 'ok', 1400);
+    toast('排序 · ' + (checked ? '常用优先' : '按名称首字母'), 'ok', 1400);
   };
+
+  // change 在某些环境（含 WebView2 的某些版本）点 label 不一定触发，
+  // click 更直接。两者都绑，外加去重，保证点了就一定落盘。
+  let _lastFav = null;
+  const onFavEvent = () => {
+    if (cb.checked === _lastFav) return;
+    _lastFav = cb.checked;
+    applyFav(cb.checked);
+  };
+  cb.onchange = onFavEvent;
+  cb.onclick = () => setTimeout(onFavEvent, 0);   // click 先于 checked 生效，延一帧再读
 }
 
 /* 顶栏窗口钮 + 设置里的操作项 */
