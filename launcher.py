@@ -189,7 +189,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.6.6"
+APP_VERSION = "1.7.0"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 

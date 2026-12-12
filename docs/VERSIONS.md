@@ -2,6 +2,14 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.7.0 — 设置一律落文件，浏览器内存不再作权威（2026-12-13）
+
+- **架构改动**：`data\ui.json` 成为**唯一真相**。`persistSetting()` 每次改动都 POST 到后端落盘（首次立刻发，同批改动合并 80ms），localStorage 只当会话内的即时回读缓存。
+- **启动顺序**：`boot()` 改成 `await restoreSettings()` **再渲染**。之前为了省几十毫秒把恢复放到渲染之后，结果重启时先闪一帧默认值。读本地 JSON 只要几毫秒，不值得赌。
+- **`restoreSettings()` 无条件覆盖**：不再判断 `localStorage.getItem(k) === null`，文件里有值就写进内存。所以改完设置强退、重启几次都不会回退。
+- **滑杆松手立刻落盘**：`bindRange` 加了 `change` 监听（`_flushUi()`），拖动过程只做视觉更新。合并窗口从 200ms 收到 80ms，强退最多丢 80ms 内的最后一次改动。
+- **顺序快照也落文件**：`sortApps()` 无论走哪个分支（快照还原 / 常用优先 / 名称序）最后都 `saveAppOrder()` 一次，`startmenu.apporder.v1` 和 UI 设置一起进 `ui.json`，重启先读文件再渲染，顺序不会乱。
+- **踩坑**：`sendBeacon` 带不了自定义头，被后端的 `_guard()`（要求 `X-Menu-Key: 1`，防 CSRF）403 掉。卸载兜底必须用 `fetch(..., { keepalive: true })`。
 ### v1.6.6 — 常用优先下启动程序立即重排（2026-12-13）
 
 - **问题**：开着常用优先，启动 Everything 后它没有排到前面，顺序毫无变化。

@@ -216,7 +216,14 @@ async function boot() {
   bindRootPick();
   loadRootPath();
   restoreUi();
-restoreSettings().then(() => { applyCardLook(); applyWallSettings(); applyShowName(); applySideState(); bindSortOpt(); renderGrid(); });
+// 重启时以 data\ui.json 为准：先把它读进来再渲染，避免先闪一帧默认值。
+  // 本地文件读取只要几毫秒，不值得为这点时间去赌缓存一致性。
+  const _restored = await restoreSettings();
+  applyCardLook();
+  applyWallSettings();
+  applyShowName();
+  applySideState();
+  bindSortOpt();
   renderSide();
   selectGroup('all', true);
   document.body.classList.add('ready');
@@ -975,48 +982,67 @@ async function restoreUi() {
 
 /* 设置同时写后端 ui.json，避免 Edge 被强杀时 localStorage 没落盘 */
 const _persistTimers = Object.create(null);
-function persistSetting(key, value) {
-  try { window.localStorage.setItem(key, String(value)); } catch (e) {}
-  clearTimeout(_persistTimers[key]);
-  _persistTimers[key] = setTimeout(() => {
+const _pendingUi = Object.create(null);
+
+/* ui.json 是唯一真相：所有设置直接写文件，浏览器内存只做临时缓存。
+   重启时一定以文件为准，所以强杀进程、换机器都不会丢。 */
+function _flushUi() {
+  const body = JSON.stringify(_pendingUi);
+  if (body === '{}') return;
+  const keys = Object.keys(_pendingUi);
+  try {
     fetch('/api/set-ui', {
       method: 'POST',
+      keepalive: true,
       headers: { 'Content-Type': 'application/json', 'X-Menu-Key': '1' },
-      body: JSON.stringify({ [key]: value }),
+      body,
     }).catch(() => {});
-  }, 350);
+    for (const k of keys) delete _pendingUi[k];
+  } catch (e) {}
 }
+
+function persistSetting(key, value) {
+  // localStorage 只当「当前会话内的即时回读缓存」，不作权威来源
+  try { window.localStorage.setItem(key, String(value)); } catch (e) {}
+  _pendingUi[key] = String(value);
+  // 第一次改动立刻落盘，同一批后续改动只合并 80ms（再短就没意义了）
+  if (!_persistTimers[key]) {
+    _persistTimers[key] = 1;
+    _flushUi();
+  }
+  clearTimeout(_persistTimers[key + ':t']);
+  _persistTimers[key + ':t'] = setTimeout(() => {
+    _flushUi();
+    delete _persistTimers[key];
+  }, 80);
+}
+
+window.addEventListener('beforeunload', _flushUi);
+window.addEventListener('pagehide', _flushUi);
+
 
 /* 启动时用后端的值补齐 localStorage（localStorage 优先） */
 async function restoreSettings() {
+  // 无条件以 data/ui.json 为准 —— 不看 localStorage 里有没有旧值。
+  // 这样改完设置强杀进程、重启几次都不会回退。
+  let d = null;
   try {
-    const r = await fetch('/api/ui');
-    const d = await r.json();
-    // 白名单必须覆盖所有会持久化的键 —— 漏一个，那个开关在换机器/清缓存后就"没记忆"。
-    const map = {
-      'bg': d['bg'],
-      'startmenu.veil.v1': d['startmenu.veil.v1'],
-      'startmenu.blur.v1': d['startmenu.blur.v1'],
-      'startmenu.cardalpha.v1': d['startmenu.cardalpha.v1'],
-      'startmenu.cardblur.v1': d['startmenu.cardblur.v1'],
-      'startmenu.cardradius.v1': d['startmenu.cardradius.v1'],
-      'startmenu.cardscale.v1': d['startmenu.cardscale.v1'],
-      'startmenu.showname.v1': d['startmenu.showname.v1'],
-      'startmenu.sidecollapsed.v1': d['startmenu.sidecollapsed.v1'],
-      'startmenu.favfirst.v1': d['startmenu.favfirst.v1'],
-      'startmenu.sidesalt.v1': d['startmenu.sidesalt.v1'],
-      'startmenu.sideorder.v1': d['startmenu.sideorder.v1'],
-      'startmenu.apporder.v1': d['startmenu.apporder.v1'],
-    };
-    let touched = false;
-    for (const [k, v] of Object.entries(map)) {
-      if (v !== undefined && v !== null && localStorage.getItem(k) === null) {
-        persistSetting(k, String(v));
-        touched = true;
-      }
-    }
-    return touched;
-  } catch (e) { return false; }
+    const r = await fetch('/api/ui', { headers: { 'X-Menu-Key': '1' } });
+    d = await r.json();
+  } catch (e) {
+    return false;
+  }
+  if (!d || typeof d !== 'object') return false;
+
+  let n = 0;
+  for (const [k, v] of Object.entries(d)) {
+    if (k === 'ok') continue;
+    if (v === undefined || v === null || v === '') continue;
+    try { window.localStorage.setItem(k, String(v)); } catch (e) {}
+    n++;
+  }
+  // 文件里没有的键（比如刚从别的版本升上来）保留内存里的默认值，不动
+  return n > 0;
 }
 
 /* 滑杆 + 数值输入 双向绑定（回车或失焦生效） */
@@ -1031,7 +1057,11 @@ function bindRange(sliderId, numId, min, max, apply) {
     if (sl) sl.value = String(v);
     if (nb) nb.value = String(v);
   };
-  if (sl) sl.oninput = e => set(e.target.value);
+  if (sl) {
+    sl.oninput = e => set(e.target.value);
+    // 松手立刻落盘：拖动过程中只做视觉更新，松手才算一次确定的配置
+    sl.addEventListener('change', () => _flushUi(), { passive: true });
+  }
   if (nb) {
     const commit = () => set(nb.value);
     nb.addEventListener('keydown', e => {
@@ -1228,11 +1258,16 @@ function sortApps(list) {
 
   // 两种模式都先看快照 —— 重启后顺序必须和上次看到的一样，
   // 不能因为「这次启动期间 usage 变了」或者「boot 早期 fav 还没恢复」就自己重排。
-  if (applyAppOrder(arr)) return arr;
+  if (applyAppOrder(arr)) {
+    // 快照可能缺项（新加的快捷方式），补全后再落一次，保证文件里的顺序永远是完整的
+    if (arr.length) saveAppOrder(arr.map(a => a.id));
+    return arr;
+  }
 
-  // 没有快照：常用优先就按使用次数算一次（并落快照），否则纯名称序。
+  // 没有快照：常用优先就按使用次数算一次，否则纯名称序。两种都落快照。
   if (favFirstOn()) return computeByUsage(arr);
   arr.sort(byName);
+  if (arr.length) saveAppOrder(arr.map(a => a.id));
   return arr;
 }
 function bindSortOpt() {
