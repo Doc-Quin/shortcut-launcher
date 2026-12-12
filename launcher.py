@@ -27,7 +27,7 @@ ICONS = os.path.join(DATA, "icons")
 APPS_JSON = os.path.join(DATA, "apps.json")
 LOG = os.path.join(DATA, "launcher.log")
 
-STATE = {"apps": [], "root": "", "builtAt": "", "port": 0, "edge": None, "shutting": False}
+STATE = {"apps": [], "root": "", "root_invalid": False, "builtAt": "", "port": 0, "edge": None, "shutting": False}
 LCK = threading.Lock()
 
 # 界面设置（背景图等）单独存，不跟 apps.json 混
@@ -39,40 +39,57 @@ UI_JSON = os.path.join(BASE, "data", "ui.json")
 
 # ============ 用户挂载的程序文件夹 ============
 def pick_folder_dialog() -> str:
-    """弹系统文件夹选择框，返回选中的路径（取消返回空串）"""
+    """弹文件夹选择框，并让它出现在最前。
+
+    做法：先建一个 1×1、几乎全透明、TopMost 的隐藏 Form 当 owner，
+    再把 FolderBrowserDialog 以它为主窗口弹出 —— 子对话框会继承 TopMost，
+    因此一定浮在所有窗口之上，也不需要最小化启动菜单。
+    """
+    log("pick_folder: 准备弹框")
     tmp = os.path.join(DATA, "_pick_folder.ps1")
     ps = r'''
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
-$f = New-Object System.Windows.Forms.FolderBrowserDialog
-$f.Description = "选择你的快捷方式集合文件夹（里面的子文件夹名会成为分类）"
-$f.ShowNewFolderButton = $false
-$f.RootFolder = [System.Environment+SpecialFolder]::Desktop
-if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-    [Console]::Out.WriteLine($f.SelectedPath)
+
+$owner = New-Object System.Windows.Forms.Form
+$owner.Text = 'pick'
+$owner.FormBorderStyle = 'None'
+$owner.ShowInTaskbar = $false
+$owner.TopMost = $true
+$owner.StartPosition = 'CenterScreen'
+$owner.Size = New-Object System.Drawing.Size(2, 2)
+$owner.Opacity = 0.01
+$owner.Show()
+$owner.Activate()
+
+$d = New-Object System.Windows.Forms.FolderBrowserDialog
+$d.Description = '选择快捷方式文件夹（里面的子文件夹名会成为分类）'
+$d.ShowNewFolderButton = $false
+$d.RootFolder = [System.Environment+SpecialFolder]::Desktop
+
+$r = $d.ShowDialog($owner)
+if ($r -eq [System.Windows.Forms.DialogResult]::OK) {
+    [Console]::Out.Write($d.SelectedPath)
 }
+$owner.Close()
 '''
     try:
         os.makedirs(DATA, exist_ok=True)
         with open(tmp, "w", encoding="utf-8-sig") as f:
             f.write(ps)
         r = subprocess.run(
-            ["powershell", "-NoProfile", "-NoLogo", "-STA", "-ExecutionPolicy", "Bypass", "-File", tmp],
-            capture_output=True, text=True, timeout=300,
+            ["powershell.exe", "-NoProfile", "-NoLogo", "-STA", "-ExecutionPolicy", "Bypass", "-File", tmp],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=300,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        out = (r.stdout or "").strip().splitlines()
-        path = out[-1].strip() if out else ""
-        log(f"pick-folder stdout={r.stdout!r} stderr={r.stderr!r}")
-        return path
-    except Exception as e:
-        log(f"pick-folder error: {e}")
+        got = (r.stdout or b"").decode("utf-8", "ignore").strip()
+        log("pick_folder: 返回 " + (got or "(空/取消)"))
+        return got
+    except Exception:
+        log("pick_folder failed:\n" + traceback.format_exc())
         return ""
-    finally:
-        try: os.remove(tmp)
-        except Exception: pass
-
 
 def run_build_at(root: str) -> tuple[bool, str]:
     """按指定根目录重跑 build.ps1"""
@@ -105,38 +122,38 @@ def auto_detect_root() -> str:
     return ""
 
 
-def ensure_root():
-    """library.json 里的 root 不存在时重新探测；探测到就写回（便携）"""
+def ensure_root() -> bool:
+    """返回 True 表示库路径可用。
+
+    - root 为空（首次使用）→ 自动探测一次并写回
+    - root 有值但目录不存在 → 只标记失效，不静默换路径，由界面提示用户重新挂载
+    """
     lib = read_lib()
     cur = (lib.get("root") or "").strip()
-    if cur and os.path.isdir(cur):
-        return cur
-    # 路径失效（换了机器 / U 盘盘符变了）→ 重新探测
-    found = auto_detect_root()
-    if found:
-        lib["root"] = found
-        write_lib(lib)
-        log(f"root 失效，已重新探测: {cur!r} -> {found!r}")
-        return found
-    return cur
-    r = ""
-    try:
-        with open(APPS_JSON, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        r = data.get("root") or ""
-    except Exception:
-        pass
-    if r:
-        ui["root"] = r
-        write_ui(ui)
-    return r
 
+    if not cur:
+        found = auto_detect_root()
+        if found:
+            lib["root"] = found
+            write_lib(lib)
+            STATE["root_invalid"] = False
+            STATE["root"] = found
+            log("首次使用，已自动探测到: " + found)
+            return True
+        STATE["root_invalid"] = True
+        log("首次使用，但没有探测到任何快捷方式目录")
+        return False
 
+    if os.path.isdir(cur):
+        STATE["root_invalid"] = False
+        STATE["root"] = cur
+        return True
 
-
-# ============ 快捷方式库配置（和 UI 配置分开） ============
-LIB_JSON = os.path.join(DATA, "library.json")
-
+    # 路径失效：不改配置，只标记，界面会弹提示
+    STATE["root_invalid"] = True
+    STATE["root"] = cur
+    log("库路径失效: " + cur)
+    return False
 
 def read_lib() -> dict:
     try:
@@ -503,6 +520,21 @@ def open_window(port: int) -> None:
         w, h, x, y = 1760, 1000, 120, 80
     args = [a.format(w=w, h=h, x=x, y=y) if "{" in a else a for a in args]
     log("打开窗口: " + " ".join(args))
+    # 把窗口激活到前台，否则启动时的提示（如"路径失效"）用户看不见
+    def activate_window() -> None:
+        try:
+            time.sleep(1.4)
+            subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                 "$s = New-Object -ComObject WScript.Shell; $s.AppActivate('启动菜单') | Out-Null"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except Exception:
+            pass
+
+    threading.Thread(target=activate_window, daemon=True).start()
+
     proc = subprocess.Popen(args)
     STATE["edge"] = proc
 
@@ -616,7 +648,8 @@ class Handler(BaseHTTPRequestHandler):
             maybe_reload()
             with LCK:
                 apps = STATE["apps"]
-                meta = {"root": STATE["root"], "builtAt": STATE["builtAt"],
+                meta = {
+        "rootInvalid": bool(STATE.get("root_invalid")),"root": STATE["root"], "builtAt": STATE["builtAt"],
                         "port": STATE["port"], "count": len(apps)}
             # 分组：目录类（dir:xxx）按出现顺序排前面，内置类按固定顺序跟在后面
             groups = []

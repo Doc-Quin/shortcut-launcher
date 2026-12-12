@@ -211,6 +211,7 @@ async function boot() {
   bindSortOpt();
   bindChrome();
   applySideState();
+  checkRootInvalid();
   bindSideToggle();
   applyShowName();
   bindShowName();
@@ -1151,4 +1152,17 @@ function bindRootPick() {
       if (e.key === 'Enter') { e.preventDefault(); mount(inp.value.trim()); }
     });
   }
+}
+
+/* 库路径失效时明确提示，不静默继续 */
+function checkRootInvalid() {
+  const meta = DATA && DATA.meta;
+  if (!meta || !meta.rootInvalid) return;
+  const path = meta.root || '(未设置)';
+  toast('快捷方式文件夹不存在：\n' + path + '\n请重新挂载', 'err', 12000);
+  setTimeout(() => {
+    openSheet();
+    const el = $('#root-path');
+    if (el) { el.value = path; el.focus(); el.select(); }
+  }, 400);
 }
