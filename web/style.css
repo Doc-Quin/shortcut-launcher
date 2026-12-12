@@ -2049,3 +2049,7 @@ aside.side,
   text-overflow:ellipsis;
 }
 .path-input:focus{ border-color:rgba(120,220,255,.6); }
+/* 搜索框不再有 / 键提示，右侧留白收紧 */
+.searchbox input{
+  padding-right:14px !important;
+}
