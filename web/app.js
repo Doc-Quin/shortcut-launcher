@@ -224,7 +224,7 @@ async function boot() {
   bindRootPick();
   loadRootPath();
   restoreUi();
-  restoreSettings().then(() => { applyCardLook(); applyWallSettings(); applyShowName(); applySideState(); });
+restoreSettings().then(() => { applyCardLook(); applyWallSettings(); applyShowName(); applySideState(); bindSortOpt(); renderGrid(); });
   renderSide();
   selectGroup('all', true);
   document.body.classList.add('ready');
@@ -992,7 +992,9 @@ async function restoreSettings() {
   try {
     const r = await fetch('/api/ui');
     const d = await r.json();
+    // 白名单必须覆盖所有会持久化的键 —— 漏一个，那个开关在换机器/清缓存后就"没记忆"。
     const map = {
+      'bg': d['bg'],
       'startmenu.veil.v1': d['startmenu.veil.v1'],
       'startmenu.blur.v1': d['startmenu.blur.v1'],
       'startmenu.cardalpha.v1': d['startmenu.cardalpha.v1'],
@@ -1001,6 +1003,9 @@ async function restoreSettings() {
       'startmenu.cardscale.v1': d['startmenu.cardscale.v1'],
       'startmenu.showname.v1': d['startmenu.showname.v1'],
       'startmenu.sidecollapsed.v1': d['startmenu.sidecollapsed.v1'],
+      'startmenu.favfirst.v1': d['startmenu.favfirst.v1'],
+      'startmenu.sidesalt.v1': d['startmenu.sidesalt.v1'],
+      'startmenu.sideorder.v1': d['startmenu.sideorder.v1'],
     };
     let touched = false;
     for (const [k, v] of Object.entries(map)) {

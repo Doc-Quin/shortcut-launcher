@@ -2,6 +2,11 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.6.3 — 常用优先不记忆（2026-12-13）
+
+- **根因**：`restoreSettings()` 里有一张后端 → localStorage 的白名单 map，`startmenu.favfirst.v1` **不在里面**。开关本身会 `persistSetting` 写进 `ui.json`，但重启后没人把它读回 localStorage，于是每次都是默认值 `false`。
+- **修法**：白名单补齐 `startmenu.favfirst.v1`、`startmenu.sidesalt.v1`、`startmenu.sideorder.v1`、`bg`（原来连背景图都会丢）。恢复完成后调 `bindSortOpt()` 把勾选状态同步到 checkbox，再 `renderGrid()` 重排一次。
+- **教训**：这张 map 是手工维护的，**漏一个键就等于那个设置"没记忆"**，而且完全静默——`ui.json` 里明明有值，界面就是不认。以后新增任何 `persistSetting` 的键，必须同时加进这里。
 ### v1.6.2 — UWP 图标、任务栏图标、rebuild 读 root（2026-12-13）
 
 - **UWP / Store 应用图标**：`ChatGPT.lnk` 这类快捷方式 `TargetPath` 为空、`IconLocation` 是 `",0"`（**非空**，所以拿它当判据永远不会进分支）。唯一可靠的判据是 `TargetPath` 为空，此时用 `Shell.Application.ParseName(...).GetLink.Target.Path` 拿到 AppUserModelID（`OpenAI.Codex_2p2nqsd0c76g0!App`）→ 拆出 PackageFamilyName → `Get-AppxPackage` 取 `InstallLocation` → 读 `assets\Square44x44Logo.targetsize-256*.png` → 用 System.Drawing 缩到 256 写进 icons。
