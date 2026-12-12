@@ -2118,3 +2118,33 @@ aside.side,
   letter-spacing:.3px;
 }
 .ver-line b{ color:rgba(190,225,255,.85); font-weight:700; }
+
+/* ===== 侧栏拖拽排序 ===== */
+.side-item{
+  position:relative;
+  cursor:grab;
+}
+.side-item:active{ cursor:grabbing; }
+
+.side-item.dragging{
+  opacity:.38;
+}
+
+/* 插入位置提示：一条 2px 亮线 + 两端小圆点，松手就是落在这里 */
+.side-item.drop-before::before,
+.side-item.drop-after::after{
+  content:'';
+  position:absolute;
+  left:6px; right:6px;
+  height:2px;
+  border-radius:2px;
+  background:linear-gradient(90deg, #6ee7ff 0%, #a78bfa 55%, #f472b6 100%);
+  box-shadow:0 0 10px rgba(110,231,255,.85), 0 0 18px rgba(167,139,250,.5);
+  pointer-events:none;
+  z-index:3;
+}
+.side-item.drop-before::before{ top:-2px; }
+.side-item.drop-after::after{ bottom:-2px; }
+
+.side-item.drop-before::marker,
+.side-item.drop-after::marker{ content:''; }

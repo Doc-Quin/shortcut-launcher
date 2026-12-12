@@ -30,6 +30,7 @@ function makeDemoData() {
   };
 }
 
+const SIDE_ORDER_KEY = 'startmenu.sideorder.v1';
 const SHOWNAME_KEY = 'startmenu.showname.v1';
 const SIDE_KEY = 'startmenu.sidecollapsed.v1';
 
@@ -241,17 +242,137 @@ async function boot() {
 }
 
 /* ---------------- 左侧分类 ---------------- */
+/* 侧栏顺序：用户拖过就按用户的；没拖过按「全部置顶 + 数量降序 + 同数量按拼音」 */
+function sideOrderKey() {
+  try { return JSON.parse(localStorage.getItem(SIDE_ORDER_KEY) || 'null'); }
+  catch (e) { return null; }
+}
+function saveSideOrder(list) {
+  persistSetting(SIDE_ORDER_KEY, JSON.stringify(list));
+}
+
+function arrangeGroups(list) {
+  const saved = sideOrderKey();
+  const all = list.find(g => g.key === 'all');
+  const rest = list.filter(g => g.key !== 'all');
+
+  // 默认排序：数量降序，同数量按中文拼音
+  const byDefault = rest.slice().sort((x, y) => {
+    if (y.count !== x.count) return y.count - x.count;
+    return String(x.label).localeCompare(String(y.label), 'zh-Hans-CN');
+  });
+
+  let ordered = byDefault;
+  if (Array.isArray(saved) && saved.length) {
+    const rank = new Map(saved.map((k, i) => [k, i]));
+    // 用户排过的按用户顺序；没排过的（新分类）接到末尾
+    ordered = rest.slice().sort((x, y) => {
+      const rx = rank.has(x.key) ? rank.get(x.key) : 9999;
+      const ry = rank.has(y.key) ? rank.get(y.key) : 9999;
+      if (rx !== ry) return rx - ry;
+      if (y.count !== x.count) return y.count - x.count;
+      return String(x.label).localeCompare(String(y.label), 'zh-Hans-CN');
+    });
+  }
+
+  const out = all ? [all, ...ordered] : ordered;
+  // 清掉已经不存在的分类，别让旧路径的 key 一直留在记忆里
+  const keys = out.map(g => g.key);
+  if (Array.isArray(saved) && saved.some(k => !keys.includes(k))) {
+    saveSideOrder(keys);
+  }
+  return out;
+}
+
 function renderSide() {
   const wrap = $('#sideItems');
   wrap.innerHTML = '';
   const all = { key: 'all', label: '全部', count: DATA.apps.length };
-  [all, ...DATA.groups.filter(g => g.count > 0)].forEach(g => {
+  const list = arrangeGroups([all, ...DATA.groups.filter(g => g.count > 0)]);
+
+  list.forEach((g, idx) => {
     const b = document.createElement('button');
     b.className = 'side-item' + (g.key === curGroup ? ' on' : '');
     b.dataset.key = g.key;
+    b.dataset.idx = idx;
     b.innerHTML = `<span>${g.label}</span><span class="cnt">${g.count}</span>`;
     b.onclick = () => selectGroup(g.key);
+    if (g.key !== 'all') attachSideDrag(b);
     wrap.appendChild(b);
+  });
+}
+
+/* ===== 侧栏拖拽排序 ===== */
+let _dragEl = null;
+let _dragMoved = false;
+
+function clearDropMarks() {
+  $('#sideItems .side-item').forEach(el => el.classList.remove('drop-before', 'drop-after'));
+}
+
+function attachSideDrag(el) {
+  el.draggable = true;
+
+  el.addEventListener('dragstart', (e) => {
+    _dragEl = el;
+    _dragMoved = false;
+    el.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    // Firefox 需要 setData 才会真正开始拖
+    try { e.dataTransfer.setData('text/plain', el.dataset.key); } catch (err) {}
+  });
+
+  el.addEventListener('dragend', () => {
+    el.classList.remove('dragging');
+    clearDropMarks();
+    _dragEl = null;
+  });
+
+  el.addEventListener('dragover', (e) => {
+    if (!_dragEl || _dragEl === el) return;
+    // 「全部」永远第一位，不允许拖到它上面
+    if (el.dataset.key === 'all') { return; }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    _dragMoved = true;
+    const r = el.getBoundingClientRect();
+    const after = (e.clientY - r.top) > r.height / 2;
+    clearDropMarks();
+    el.classList.add(after ? 'drop-after' : 'drop-before');
+  });
+
+  el.addEventListener('dragleave', () => {
+    el.classList.remove('drop-before', 'drop-after');
+  });
+
+  el.addEventListener('drop', (e) => {
+    e.preventDefault();
+    if (!_dragEl || _dragEl === el) { clearDropMarks(); return; }
+    const from = _dragEl.dataset.key;
+    const to = el.dataset.key;
+    if (to === 'all') { clearDropMarks(); return; }
+
+    const r = el.getBoundingClientRect();
+    const after = (e.clientY - r.top) > r.height / 2;
+
+    // 用当前 DOM 顺序推导新顺序，保证松手结果和看到的插入线一致
+    const keys = $('#sideItems .side-item').map(b => b.dataset.key);
+    const fromIdx = keys.indexOf(from);
+    let toIdx = keys.indexOf(to);
+    if (fromIdx < 0 || toIdx < 0) { clearDropMarks(); return; }
+
+    keys.splice(fromIdx, 1);
+    toIdx = keys.indexOf(to);
+    keys.splice(after ? toIdx + 1 : toIdx, 0, from);
+
+    // 「全部」钉死在最前
+    const allKey = 'all';
+    const rest = keys.filter(k => k !== allKey);
+    const finalOrder = keys.includes(allKey) ? [allKey, ...rest] : rest;
+
+    saveSideOrder(finalOrder);
+    clearDropMarks();
+    renderSide();
   });
 }
 
@@ -1281,8 +1402,12 @@ async function waitScanDone(maxMs = 60000) {
       }
       DATA = r;
       APPS = currentList();
+      // 换了路径：旧的分类顺序记忆作废，重新按默认规则排一次
+      try { localStorage.removeItem(SIDE_ORDER_KEY); } catch (e) {}
+      curGroup = 'all';
       renderSide();
       renderGrid();
+      focusCard(0, false);
       toast('已扫到 ' + (r.apps ? r.apps.length : 0) + ' 个快捷方式', 'ok', 3000);
       return true;
     }
