@@ -294,6 +294,8 @@ function renderSide() {
     b.dataset.idx = idx;
     b.innerHTML = `<span>${g.label}</span><span class="cnt">${g.count}</span>`;
     b.onclick = () => selectGroup(g.key);
+    b.style.setProperty('--side-hue', sideHueOf(g.label, g.key));
+  if (g.key === 'all') b.style.setProperty('--side-hue', '186');
     if (g.key !== 'all') attachSideDrag(b);
     wrap.appendChild(b);
   });
@@ -308,6 +310,40 @@ let _dragKey = null;
 let _dragHome = null;
 let _dragNext = null;
 let _dropDone = false;
+
+
+/* ===== 侧栏子项配色：名字 → 固定色相 =====
+   salt 只在换路径时重掷一次，所以：
+   · 同一分类名永远是同一个颜色（拖拽换位置也不变色）
+   · 换一批快捷方式后重新洗牌一次，避免每次装机的配色都一样
+*/
+const SIDE_SALT_KEY = 'startmenu.sidesalt.v1';
+function readSideSalt() {
+  let v = null;
+  try { v = localStorage.getItem(SIDE_SALT_KEY); } catch (_) {}
+  if (!v) { v = String(Math.random()).slice(2, 8); persistSetting(SIDE_SALT_KEY, v); }
+  return v;
+}
+let _sideSalt = null;
+
+function sideHueOf(label, key) {
+  if (!_sideSalt) _sideSalt = readSideSalt();
+  const seed = String(label || '') + '|' + String(key || '') + '|' + _sideSalt;
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  // 12 个色相档，避免相邻分类撞色太近
+  const HUES = [186, 205, 224, 258, 276, 296, 322, 340, 8, 28, 46, 150];
+  return HUES[h % HUES.length];
+}
+
+function resetSideSalt() {
+  const v = String(Math.random()).slice(2, 8);
+  _sideSalt = v;
+  persistSetting(SIDE_SALT_KEY, v);
+}
 
 function sideItemEl(key) {
   return $$('#sideItems .side-item').find(b => b.dataset.key === key) || null;
@@ -1419,6 +1455,7 @@ async function waitScanDone(maxMs = 60000) {
       APPS = currentList();
       // 换了路径：旧的分类顺序记忆作废，重新按默认规则排一次
       try { localStorage.removeItem(SIDE_ORDER_KEY); } catch (e) {}
+      resetSideSalt();   // 换一批快捷方式，配色重新洗一次
       curGroup = 'all';
       renderSide();
       renderGrid();
