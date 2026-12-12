@@ -297,82 +297,101 @@ function renderSide() {
     if (g.key !== 'all') attachSideDrag(b);
     wrap.appendChild(b);
   });
+  attachSideDropZone();
 }
 
-/* ===== 侧栏拖拽排序 ===== */
-let _dragEl = null;
-let _dragMoved = false;
+/* ===== 侧栏拖拽排序（实时预览版） ===== */
 
-function clearDropMarks() {
-  $('#sideItems .side-item').forEach(el => el.classList.remove('drop-before', 'drop-after'));
+
+/* ===== 侧栏拖拽：dragover 时实时移动 DOM，松手存顺序、取消回滚 ===== */
+let _dragKey = null;
+let _dragHome = null;
+let _dragNext = null;
+let _dropDone = false;
+
+function sideItemEl(key) {
+  return $$('#sideItems .side-item').find(b => b.dataset.key === key) || null;
+}
+
+function clearDropHints() {
+  $$('#sideItems .side-item').forEach(b => b.classList.remove('drop-before', 'drop-after'));
 }
 
 function attachSideDrag(el) {
+  if (el.dataset.key === 'all') { el.draggable = false; return; }
   el.draggable = true;
 
   el.addEventListener('dragstart', (e) => {
-    _dragEl = el;
-    _dragMoved = false;
+    _dragKey = el.dataset.key;
+    _dragHome = el.parentNode;
+    _dragNext = el.nextElementSibling;
+    _dropDone = false;
     el.classList.add('dragging');
+    try { e.dataTransfer.setData('text/plain', _dragKey); } catch (_) {}
     e.dataTransfer.effectAllowed = 'move';
-    // Firefox 需要 setData 才会真正开始拖
-    try { e.dataTransfer.setData('text/plain', el.dataset.key); } catch (err) {}
   });
 
   el.addEventListener('dragend', () => {
     el.classList.remove('dragging');
-    clearDropMarks();
-    _dragEl = null;
-  });
-
-  el.addEventListener('dragover', (e) => {
-    if (!_dragEl || _dragEl === el) return;
-    // 「全部」永远第一位，不允许拖到它上面
-    if (el.dataset.key === 'all') { return; }
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    _dragMoved = true;
-    const r = el.getBoundingClientRect();
-    const after = (e.clientY - r.top) > r.height / 2;
-    clearDropMarks();
-    el.classList.add(after ? 'drop-after' : 'drop-before');
-  });
-
-  el.addEventListener('dragleave', () => {
-    el.classList.remove('drop-before', 'drop-after');
-  });
-
-  el.addEventListener('drop', (e) => {
-    e.preventDefault();
-    if (!_dragEl || _dragEl === el) { clearDropMarks(); return; }
-    const from = _dragEl.dataset.key;
-    const to = el.dataset.key;
-    if (to === 'all') { clearDropMarks(); return; }
-
-    const r = el.getBoundingClientRect();
-    const after = (e.clientY - r.top) > r.height / 2;
-
-    // 用当前 DOM 顺序推导新顺序，保证松手结果和看到的插入线一致
-    const keys = $('#sideItems .side-item').map(b => b.dataset.key);
-    const fromIdx = keys.indexOf(from);
-    let toIdx = keys.indexOf(to);
-    if (fromIdx < 0 || toIdx < 0) { clearDropMarks(); return; }
-
-    keys.splice(fromIdx, 1);
-    toIdx = keys.indexOf(to);
-    keys.splice(after ? toIdx + 1 : toIdx, 0, from);
-
-    // 「全部」钉死在最前
-    const allKey = 'all';
-    const rest = keys.filter(k => k !== allKey);
-    const finalOrder = keys.includes(allKey) ? [allKey, ...rest] : rest;
-
-    saveSideOrder(finalOrder);
-    clearDropMarks();
-    renderSide();
+    // 没走 drop 流程 = 被取消，回滚到原位
+    if (!_dropDone && _dragKey) {
+      const src = sideItemEl(_dragKey);
+      if (src && _dragHome) {
+        if (_dragNext && _dragNext.parentNode === _dragHome) _dragHome.insertBefore(src, _dragNext);
+        else _dragHome.appendChild(src);
+      }
+    }
+    clearDropHints();
+    _dragKey = null;
+    _dropDone = false;
   });
 }
 
+/* 容器上挂一次即可：dragover 实时挪动，drop 落账 */
+function attachSideDropZone() {
+  const box = $('#sideItems');
+  if (!box || box.dataset.dz === '1') return;
+  box.dataset.dz = '1';
+
+  box.addEventListener('dragover', (e) => {
+    if (!_dragKey) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+
+    const target = e.target.closest ? e.target.closest('.side-item') : null;
+    if (!target) return;
+    if (target.dataset.key === 'all') return;      // 不放行到「全部」上面
+    if (target.dataset.key === _dragKey) return;
+
+    const src = sideItemEl(_dragKey);
+    if (!src) return;
+
+    const r = target.getBoundingClientRect();
+    const after = (e.clientY - r.top) > r.height / 2;
+
+    // 实时让位：直接把源元素挪到目标前/后，别的项自己会被挤开
+    if (after) {
+      if (target.nextElementSibling !== src) box.insertBefore(src, target.nextSibling);
+    } else {
+      if (target.previousElementSibling !== src) box.insertBefore(src, target);
+    }
+    clearDropHints();
+  });
+
+  box.addEventListener('drop', (e) => {
+    if (!_dragKey) return;
+    e.preventDefault();
+    _dropDone = true;
+    const keys = $$('#sideItems .side-item').map(b => b.dataset.key);
+    sideOrder = keys.filter(k => k !== 'all');
+    saveSideOrder(sideOrder);
+    const src = sideItemEl(_dragKey);
+    if (src) src.classList.remove('dragging');
+    clearDropHints();
+    _dragKey = null;
+    toast('侧栏顺序已保存', 'ok', 1600);
+  });
+}
 function groupLabel(key) {
   if (key === 'all') return '全部';
   const g = (DATA.groups || []).find(x => x.key === key);
