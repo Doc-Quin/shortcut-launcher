@@ -590,6 +590,14 @@ async function launch(app, node) {
       u.n += 1; u.t = Date.now();
       usage[app.id] = u;
       saveUsage();
+
+      // 常用优先开着的时候，「刚打开的这个」应该立刻排到最前面。
+      // 否则要等下次重启/换分类才重排，用户看到的是「点了没反应」。
+      if (favFirstOn()) {
+        try { localStorage.removeItem(APPORDER_KEY); } catch (e) {}
+        const cur = curGroup;
+        selectGroup(cur, true);
+      }
       // 只有进程真的出现才打勾：轮询 /api/proc-status，最多等 12 秒
       if (node) {
         const exe = r.exe || '';
