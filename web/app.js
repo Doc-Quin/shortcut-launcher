@@ -95,14 +95,6 @@ function score(app) {
   return u ? (u.n * 1000 + Math.min(u.t, 9e12) / 1e9) : 0;
 }
 
-function sortApps(list) {
-  return list.slice().sort((a, b) => {
-    const d = score(b) - score(a);
-    if (Math.abs(d) > 1e-6) return d;
-    return a.name.localeCompare(b.name, 'zh-Hans-CN');
-  });
-}
-
 /* ---------------- toast ---------------- */
 /* anchor = 触发它的卡片：给了就贴着那张卡片的顶部弹，视线不用往右下角跳 */
 function toast(msg, kind = '', ms = 2600, anchor = null) {
@@ -1193,40 +1185,45 @@ function byName(a, b) {
   return zhCollator.compare(a.rel || '', b.rel || '');
 }
 
+/* 按快照还原；快照里没有的（新装/新放入的快捷方式）按名称追加到末尾。
+   返回 null 表示「没有可用快照」，调用方自己决定下一步。 */
+function applyAppOrder(arr) {
+  const snap = loadAppOrder();
+  if (!snap.length) return null;
+  const rank = new Map(snap.map((id, i) => [id, i]));
+  arr.sort((a, b) => {
+    const ia = rank.has(a.id) ? rank.get(a.id) : Number.MAX_SAFE_INTEGER;
+    const ib = rank.has(b.id) ? rank.get(b.id) : Number.MAX_SAFE_INTEGER;
+    if (ia !== ib) return ia - ib;
+    return byName(a, b);
+  });
+  return arr;
+}
+
+/* 按使用次数现算一次，并写进快照。只在「用户主动开启常用优先」时调用。 */
+function computeByUsage(arr) {
+  arr.sort((a, b) => {
+    const na = (usage[a.id] && usage[a.id].n) || 0;
+    const nb = (usage[b.id] && usage[b.id].n) || 0;
+    if (na !== nb) return nb - na;
+    const ta = (usage[a.id] && usage[a.id].t) || 0;
+    const tb = (usage[b.id] && usage[b.id].t) || 0;
+    if (ta !== tb) return tb - ta;
+    return byName(a, b);
+  });
+  if (arr.length) saveAppOrder(arr.map(a => a.id));
+  return arr;
+}
+
 function sortApps(list) {
-  const fav = favFirstOn();
   const arr = list.slice();
 
-  if (fav) {
-    arr.sort((a, b) => {
-      const na = (usage[a.id] && usage[a.id].n) || 0;
-      const nb = (usage[b.id] && usage[b.id].n) || 0;
-      if (na !== nb) return nb - na;
-      const ta = (usage[a.id] && usage[a.id].t) || 0;
-      const tb = (usage[b.id] && usage[b.id].t) || 0;
-      if (ta !== tb) return tb - ta;
-      return byName(a, b);
-    });
-    // 关掉开关后要保持这个顺序，所以开的时候把结果记下来。
-    // 注意：列表为空时不能存，否则 boot 早期那次空排序会把正常快照覆盖成 []。
-    if (arr.length) saveAppOrder(arr.map(a => a.id));
-    return arr;
-  }
+  // 两种模式都先看快照 —— 重启后顺序必须和上次看到的一样，
+  // 不能因为「这次启动期间 usage 变了」或者「boot 早期 fav 还没恢复」就自己重排。
+  if (applyAppOrder(arr)) return arr;
 
-  // 关掉常用优先：优先用上一次「常用状态」的快照，而不是立刻跳回名称序。
-  // 新出现的条目（快照里没有的）按名称排到末尾。
-  const snap = loadAppOrder();
-  if (snap.length) {
-    const rank = new Map(snap.map((id, i) => [id, i]));
-    arr.sort((a, b) => {
-      const ia = rank.has(a.id) ? rank.get(a.id) : Number.MAX_SAFE_INTEGER;
-      const ib = rank.has(b.id) ? rank.get(b.id) : Number.MAX_SAFE_INTEGER;
-      if (ia !== ib) return ia - ib;
-      return byName(a, b);
-    });
-    return arr;
-  }
-
+  // 没有快照：常用优先就按使用次数算一次（并落快照），否则纯名称序。
+  if (favFirstOn()) return computeByUsage(arr);
   arr.sort(byName);
   return arr;
 }
@@ -1236,6 +1233,11 @@ function bindSortOpt() {
   cb.checked = favFirstOn();
   cb.onchange = e => {
     try { persistSetting(FAV_KEY, e.target.checked ? '1' : '0'); } catch (err) {}
+    // 主动打开 = 要求「按当前使用次数重排一次」，所以清掉旧快照让它重算；
+    // 关掉则保留快照，顺序不跳。
+    if (e.target.checked) {
+      try { localStorage.removeItem(APPORDER_KEY); } catch (err) {}
+    }
     const cur = curGroup;
     selectGroup(cur, true);
     toast('排序 · ' + (e.target.checked ? '常用优先' : '按名称首字母'), 'ok', 1400);
