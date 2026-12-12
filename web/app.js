@@ -1341,8 +1341,19 @@ function bindSortOpt() {
     // 开关是「下次打开必须还是这个状态」的关键配置，不能进 80ms 合并队列——
     // 用户点完往往马上关窗口，合并窗口里那次请求还没发出去就被杀了。
     saveNow(FAV_KEY, v);
-    // 打开 = 清快照重算一次；关闭 = 丢掉快照，立刻回名称序。
-    try { localStorage.removeItem(APPORDER_KEY); } catch (err) {}
+
+    // 关掉：只改开关，**不动快照**。之前这里 removeItem(APPORDER_KEY)，
+    // 结果「关 → 开」会丢掉用户已经排好的顺序（点杂项置顶后关一下再开，
+    // 又变成按使用次数算的 Everything 第一）。快照是用户的成果，不该被开关抹掉。
+    if (checked) {
+      // 打开：有快照就沿用；没有才按使用次数算一次并固化
+      if (!loadAppOrder().length) {
+        const full = (DATA && DATA.apps ? DATA.apps.slice() : APPS.slice());
+        computeByUsage(full);
+        saveAppOrder(full.map(a => a.id));
+      }
+    }
+
     const cur = curGroup;
     selectGroup(cur, true);
     toast('排序 · ' + (checked ? '常用优先' : '按名称首字母'), 'ok', 1400);
