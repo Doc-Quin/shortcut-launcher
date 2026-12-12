@@ -340,23 +340,14 @@ if (-not $Root -or -not (Test-Path -LiteralPath $Root)) {
     exit 1
 }
 $rootFull = (Get-Item -LiteralPath $Root).FullName.TrimEnd('\')
-$exts = @('.lnk', '.url', '.exe', '.appref-ms')
-# 明显不是「程序入口」的杂项不扫，免得把配置/缓存塞进菜单
-$skipExts = @('.ini', '.db', '.tmp', '.log', '.dat', '.cfg', '.cache', '.bak',
-              '.sys', '.dll', '.pdb', '.ilk', '.lock', '.json', '.xml', '.yml', '.yaml')
-
-# 只读两层：
-#   第一层 根目录的任意文件      → 分类「其他」
-#   第二层 一级子文件夹里的任意文件 → 快捷方式按文件夹名分类，其它也归「其他」
+# 只认 .lnk、.exe、.bat 和文件夹。其它后缀（.url / .appref-ms / .txt …）一律忽略。
+# 只读两层：根目录的文件 → 分类「其他」；一级子文件夹的文件 → 该文件夹名。
 # 第二层以下不再深入。
+$exts = @('.lnk', '.exe', '.bat')
+
 $files = New-Object System.Collections.ArrayList
 foreach ($f in (Get-ChildItem -LiteralPath $rootFull -Force -File -ErrorAction SilentlyContinue)) {
-    if ($skipExts -notcontains $f.Extension.ToLower()) { [void]$files.Add($f) }
-}
-foreach ($d in (Get-ChildItem -LiteralPath $rootFull -Force -Directory -ErrorAction SilentlyContinue)) {
-    foreach ($f in (Get-ChildItem -LiteralPath $d.FullName -Force -File -ErrorAction SilentlyContinue)) {
-        if ($skipExts -notcontains $f.Extension.ToLower()) { [void]$files.Add($f) }
-    }
+    if ($exts -contains $f.Extension.ToLower()) { [void]$files.Add($f) }
 }
 foreach ($d in (Get-ChildItem -LiteralPath $rootFull -Force -Directory -ErrorAction SilentlyContinue)) {
     foreach ($f in (Get-ChildItem -LiteralPath $d.FullName -Force -File -ErrorAction SilentlyContinue)) {
@@ -458,7 +449,8 @@ foreach ($f in $files) {
     [void]$list.Add([pscustomobject]@{
         wide     = ($iconAspect -gt 1.9)
         id       = $id
-        name     = $f.BaseName
+            # 快捷方式名里如果带 .exe / .bat 之类的后缀，显示时去掉
+    name     = ($f.BaseName -replace '\.(exe|bat|cmd|com|url|lnk|appref-ms)$', '')
         file     = $f.Name
         rel      = $rel
         path     = $f.FullName

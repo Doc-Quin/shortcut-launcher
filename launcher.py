@@ -227,13 +227,18 @@ DIR_ALIAS = {
 
 
 def classify(app: dict) -> str:
-    """分类只看两层文件夹结构：
-    - 根目录散放的文件          → other
-    - 一级子文件夹里的快捷方式  → 该文件夹名（常见名并进内置分类）
-    - 一级子文件夹里的非快捷方式 → other
+    """只认 .lnk 与其所在的一级文件夹：
+    - 根目录里的 lnk   → other
+    - 子文件夹里的 lnk → 文件夹名（常见名并进内置分类）
     """
     sub = (app.get("sub") or "").strip()
-    kind = (app.get("kind") or "").strip().lower()
+    if not sub:
+        return "other"
+    whole = DIR_ALIAS.get(sub) or DIR_ALIAS.get(sub.lower())
+    if whole:
+        return whole
+    return "dir:" + sub
+
 
     if not sub:
         return "other"
