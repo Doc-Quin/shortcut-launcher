@@ -2,6 +2,15 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.5.0 — 发版流程自带冒烟（2026-12-12）
+
+阶段版本。这个版本程序本身改动很小，主要是把「推之前必须验证什么」固化进脚本——因为前面几个版本的 bug 全是 `ast.parse` 查不出来的那类。
+
+- **release.ps1 增加第 9 项：set-root 冒烟测试**。真的调一次 `/api/set-root`，然后轮询 `/api/apps` 的 `meta.scanning` 直到 false，核对 `scanOk === true` 且 `count > 0`。抓的是 `NameError` / `AttributeError` / handler 崩溃这类「语法正确、运行时炸」的问题——v1.4.6 那三个 bug 只要跑一次就会暴露。
+- **修了冒烟自己的编码坑**：PowerShell 的 `Invoke-WebRequest` 默认按系统代码页编码 body，中文路径发过去变成 `D:\????`，服务端回「目录不存在」。必须 `[System.Text.Encoding]::UTF8.GetBytes($payload)` 显式转字节。
+- **release.ps1 增加第 8 项：运行实例版本比对**。`meta.version` 和源码 `APP_VERSION` 不一致就报错——「改了版本号但没重启窗口」之前只能靠肉眼发现。
+
+现在 10 项检查，全绿才推。
 ### v1.4.6 — 挂载彻底修好（2026-12-12）
 
 「切换文件夹又 Failed to fetch」连着挖出三个独立 bug，每个都足以让挂载失败：

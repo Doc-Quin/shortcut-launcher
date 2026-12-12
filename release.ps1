@@ -108,7 +108,61 @@ else {
     Fail "实例在跑 v$running，源码是 v$ver —— 需要重启窗口才生效"
 }
 
-# 9. Python 语法
+# 9. set-root 冒烟测试
+#    只做 ast.parse 是查不出 NameError / AttributeError 的——v1.4.6 那三个 bug
+#    全是「语法正确、名字不存在」。唯一能抓住的办法是真的打一次接口。
+$smokeOk = $true
+try {
+    $api = 'http://127.0.0.1:47823'
+    $hdr = @{ 'X-Menu-Key' = '1' }
+    $m0 = (Invoke-WebRequest "$api/api/apps" -UseBasicParsing -Headers $hdr -TimeoutSec 8).Content | ConvertFrom-Json
+    $curRoot = $m0.meta.root
+
+    if (-not $curRoot) {
+        Write-Host "  [note] 没有挂载过库路径，跳过冒烟" -ForegroundColor DarkGray
+    }
+    else {
+        # 必须发 UTF-8 字节：PowerShell 默认按系统代码页编码 body，中文路径会变成 ????
+        $payload = @{ root = $curRoot } | ConvertTo-Json -Compress
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
+        $resp = (Invoke-WebRequest "$api/api/set-root" -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -UseBasicParsing -Headers $hdr -TimeoutSec 20).Content | ConvertFrom-Json
+
+        if (-not $resp.ok) {
+            Fail "set-root 返回失败：$($resp.error)"
+            $smokeOk = $false
+        }
+        else {
+            # 等扫描结束（最多 60 秒）
+            $done = $false
+            for ($i = 0; $i -lt 60; $i++) {
+                Start-Sleep -Milliseconds 1000
+                $mm = (Invoke-WebRequest "$api/api/apps" -UseBasicParsing -Headers $hdr -TimeoutSec 8).Content | ConvertFrom-Json
+                if (-not $mm.meta.scanning) { $done = $true; break }
+            }
+            if (-not $done) {
+                Fail "set-root 后扫描 60 秒未结束（scanning 一直为 true）"
+                $smokeOk = $false
+            }
+            elseif ($mm.meta.scanOk -ne $true) {
+                Fail "扫描失败：$($mm.meta.scanErr)"
+                $smokeOk = $false
+            }
+            elseif ($mm.meta.count -le 0) {
+                Fail "扫描成功但条目为 0"
+                $smokeOk = $false
+            }
+            else {
+                Pass "set-root 冒烟通过（$($mm.meta.count) 条目，scanOk=true）"
+            }
+        }
+    }
+}
+catch {
+    Fail "set-root 冒烟异常：$($_.Exception.Message)"
+    $smokeOk = $false
+}
+
+# 10. Python 语法
 try { python -c "import ast,sys; ast.parse(open(r'$py',encoding='utf-8').read())" 2>$null; Pass "launcher.py 语法通过" }
 catch { Fail "launcher.py 语法错误" }
 
