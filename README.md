@@ -4,7 +4,7 @@
 
 **它不猜你的分类**——你自己用文件夹把快捷方式分好，它只负责扫描、读图标、渲染和启动。
 
-没有 Electron。界面是本地 HTML，渲染靠系统自带的 WebView2（优先）或 Edge。
+没有 Electron。界面是本地 HTML，用 pywebview 跑在系统自带的 **WebView2** 里（进程内渲染，不启动 Edge 进程）；pywebview 不可用时才回退到 Edge `--app`。
 
 ![screenshot](docs/preview-3.png)
 
@@ -33,7 +33,7 @@
 
 第一次启动 → 顶栏右侧 **⚙ 设置** → **程序文件夹** → **选择…** → 选你刚才建的那个文件夹。
 
-挂载后它会立刻扫描一遍，几十毫秒就出结果。路径记在 `data/ui.json`，下次启动自动走同一个目录。
+挂载后它会立刻在后台扫描（十几秒，取决于快捷方式数量），扫完自动刷新。路径记在 `data\library.json`，下次启动自动走同一个目录；目录不存在时会显红提示并帮你打开设置，不会静默换成别的路径。
 
 ### 3. 以后加程序
 
@@ -79,10 +79,18 @@
 
 | 组件 | 说明 |
 | --- | --- |
-| Windows 10/11 | 需要 Edge（系统自带） |
-| Python 3.8+ | 可选 `pip install pywebview`（装了用 WebView2 渲染，更独立） |
-| PowerShell 5.1 | 系统自带 |
+| Windows 10/11 | **必需**。Win11 与较新的 Win10 自带 WebView2 Runtime；没有的话装一次 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)（几十 MB） |
+| Python 3.8+ | **必需**。装完再 `pip install pywebview`（唯一的第三方依赖，其余全走标准库） |
+| PowerShell 5.1 | **必需**，系统自带。扫描目录、提取图标靠它 |
 
+
+装依赖只要一句：
+
+```powershell
+pip install pywebview
+```
+
+没有 Node、没有 Electron、没有前端构建步骤。
 双击 `启动菜单.vbs` 即可（或给它建个桌面快捷方式）。
 
 ## 快捷键
@@ -104,10 +112,10 @@
 - **卡片**：透明度、模糊、圆角（0–80px）、尺寸（80%–150%）、是否显示名称
 - **RGB 流动速度**：五档
 - **界面字号**：四档
-- **排序**：常用优先（开关），关掉就是名称拼音序
+- **排序**：常用优先（开关）。开着时按你实际点开的次数排，并在你点开某个程序时把它顶到第一位；关掉就是名称拼音序。**你排好的顺序会保留**，关掉再打开不会丢
 - **操作**：重新扫描、打开文件夹、退出
 
-全部设置双写（`data/ui.json` + localStorage），进程被强杀也不丢。
+全部界面设置存在 `data\ui.json`（前端 localStorage 只作会话内缓存），进程被强杀也不丢。挂载路径单独存 `data\library.json`——换机器时界面配置能跟着走，库路径失效会自动提示重挂。
 
 ## 它怎么提取图标
 
@@ -124,20 +132,32 @@
 
 ```
 build.ps1              扫描文件夹、提取图标 → data\apps.json
-launcher.py            本地 HTTP 服务（端口 47823 起）+ 启动程序
+launcher.py            本地 HTTP 服务（端口 47823 起）+ WebView2 窗口 + 启动程序
 rebuild.ps1            改完 build.ps1 用它跑（自动补 BOM）
-启动菜单.vbs           用 pythonw 静默启动
+启动菜单.vbs           用 python 启动（控制台由程序自己隐藏）
 web/                   界面（HTML/CSS/JS）+ 内置壁纸
-data/                  运行时生成：apps.json、icons\、ui.json、launcher.log
+data/                  运行时生成：apps.json、icons\、ui.json、library.json、launcher.log、launcher.prev.log
 ```
 
 `data/` 不进版本库，每台机器自己生成。
+
+## 日志
+
+只保留两份，启动时轮转一次：
+
+```
+data\launcher.log        本次会话
+data\launcher.prev.log   上一次会话
+```
+
+更早的丢弃。每次 `/api/set-ui` 都会记下收到的 key/value，排查「设置自己变回默认」这类问题直接看这里。
 
 ## 已知限制
 
 - 图标提取依赖 Windows Shell API，个别绿色软件只能拿到 32×32（会放大，略糊）
 - 启动检测靠进程快照差，某些「复用已有进程」的程序可能判定为未启动
 - 只支持 Windows
+- WebView2 用的是 Chromium 内核，内存约 300-350 MB（6 个进程）。这是为了不跟 Edge 抢进程、不建独立 profile 付的代价；`MENU_NO_GPU=1` 可在显卡驱动冲突时关掉 GPU 加速
 - 端口从 47823 起，被占用会自动往上找
 
 ## 许可
