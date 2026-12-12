@@ -6,6 +6,9 @@
 
 没有 Electron、没有第三方 Python 包，只需要系统自带的 PowerShell、Python 3 和 Edge。
 
+![screenshot](docs/screenshot.png)
+
+> 上图是演示数据（`?noblank` 的脱敏模式），不含任何真实程序。
 ## 三步开始用
 
 ### 1. 建一个文件夹，按分类放快捷方式

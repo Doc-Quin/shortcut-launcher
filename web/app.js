@@ -1,3 +1,35 @@
+
+/* 脱敏演示模式：?blank=1 用假数据渲染，不含任何真实程序名/图标/路径 */
+const DEMO_APPS = [
+  ['记事本', 'office'], ['计算器', 'tool'], ['画图', 'create'],
+  ['浏览器', 'tool'], ['音乐播放器', 'media'], ['视频剪辑', 'create'],
+  ['终端', 'dev'], ['代码编辑器', 'dev'], ['聊天工具', 'social'],
+  ['邮件', 'office'], ['下载工具', 'tool'], ['游戏 A', 'game'],
+  ['游戏 B', 'game'], ['游戏 C', 'game'], ['截图工具', 'tool'],
+  ['压缩包管理', 'tool'], ['虚拟机', 'dev'], ['直播工具', 'live'],
+];
+function makeDemoData() {
+  const apps = DEMO_APPS.map(([name, group], i) => ({
+    id: 'demo' + i,
+    name,
+    group,
+    sub: '',
+    kind: 'lnk',
+    path: 'C:\\示例\\' + name + '.lnk',
+    target: '',
+    iconUrl: null,
+    missing: false,
+  }));
+  const count = {};
+  apps.forEach(a => { count[a.group] = (count[a.group] || 0) + 1; });
+  const labels = { game: '游戏', tool: '工具', dev: '开发', social: '社交', office: '办公', media: '影音', create: '创作', live: '直播', other: '其他' };
+  return {
+    apps,
+    meta: { root: 'C:\\示例\\快捷方式', builtAt: '2026-01-01 00:00:00' },
+    groups: Object.keys(count).map(k => ({ key: k, label: labels[k] || k, count: count[k] })),
+  };
+}
+
 const SHOWNAME_KEY = 'startmenu.showname.v1';
 const SIDE_KEY = 'startmenu.sidecollapsed.v1';
 
@@ -151,7 +183,11 @@ async function api(path, opts = {}) {
 async function boot() {
   tick();
   try {
+    if (new URLSearchParams(location.search).get('blank') === '1') {
+      DATA = makeDemoData();
+    } else {
     DATA = await api('/api/apps');
+    }
   } catch (e) {
     $('#boot').innerHTML =
       '<div class="boot-text">连不上本地服务 —— 请用「开始菜单」快捷方式打开，而不是直接双击网页</div>';
