@@ -2,6 +2,53 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.8.4 — 宽图标不再被裁；浅色 logo 加描边（2026-12-13）
+
+**① 宽比例图标（Blender / 黑神话 / Stardew Valley / Street Fighter / RPG Maker MV / Lossless Scaling）**
+
+问题不是图标提取坏了——PNG 本身完整（256×256 画布，内容居中，左右各留 12px）。是显示环节被裁：
+
+```
+Blender         content_bbox=(12, 97, 244, 158)   内容实际只有 232×61
+Stardew Valley  content_bbox=(12, 75, 244, 181)   232×106
+```
+
+横幅 logo 在正方形框里只能三选一：按宽度撑满就太小；放大就溢出被 `overflow:hidden` 裁掉；不裁又显得小。三个一起解决：
+
+1. **裁掉 PNG 自身的透明边**（`getbbox()` + 等比放大回 256），内容撑满画布
+2. **只给含宽图标的容器开 overflow**：`.card .ico:has(img.wide){ overflow:visible }`，其他图标照旧被裁（halo 那条需求不受影响）
+3. **放大到 1.75**：`.card .ico img.wide{ transform:scale(1.75) }`
+
+**② 浅色 logo 在浅色卡片上看不清**
+
+黑神话的白色字标几乎看不见。给图标本体加一圈极细深色描边（两层 `drop-shadow(0 0 1px)`），对彩色图标无感。
+
+**③ 关于「老问题回滚」——这次查清的原因**
+
+不是代码被还原，是 **CSS 层叠顺序**：
+
+```css
+/* 第 651 行：我改的 */
+.card .ico img.wide{ height:auto !important; }
+
+/* 第 2025 行：早就存在的 */
+.card .ico img{ height:100% !important; }
+```
+
+两条同优先级（都是 `!important`），**后出现的赢**。我改的规则写在前面的位置，实际生效的却是后面那条旧的——看起来就像「修了又回去」。
+
+这套 CSS 里同一个选择器（`.card .ico img`）有 5 处不同时期的覆盖：
+
+| 行号 | 内容 | 用途 |
+| --- | --- | --- |
+| 265 | `max-width:100%; max-height:100%; object-fit:contain` | 最初版 |
+| 1779 | `width:100%!important; height:100%!important` | 卡片缩放改造 |
+| 2012 | `width:auto!important; height:auto!important` | 图标塌陷修复 |
+| 2025 | `width:100%!important; height:100%!important` | 再来一次 |
+| 末尾 | 宽图标专项覆盖 | 本次 |
+
+**教训**：往这种「层层追加」的样式表里加规则，必须加到**文件最末**，或者干脆把冲突的旧规则删掉。以后再遇到「改了没生效」，第一件事是查同一个选择器有几处定义，而不是怀疑浏览器缓存。
+
 ### v1.8.3 — 环的来源只剩两个类，删掉 :focus-visible（2026-12-13）
 
 双环问题排查了六轮，最后定位到两类「不靠类名」的环源：

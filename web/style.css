@@ -646,11 +646,21 @@ body.ready #boot{opacity:0;pointer-events:none;}
 .statusbar .hint span{ font-size:13.5px !important; }
 .statusbar .kbd{ font-size:13.5px !important; padding:4px 9px !important; }
 /* 宽幅 logo（Steam 商店那种横幅）：放大展示，别缩在中间一小条 */
+/* 宽比例图标（Blender / 黑神话 / Street Fighter 这类横幅 logo）
+   ────────────────────────────────────────────────────────────
+   原来用 transform:scale(1.55) 放大补视觉平衡，但 .card .ico 现在有
+   overflow:hidden（为了让 halo 露出卡片外，只让图标被裁），
+   放大 1.55 倍必然被裁 —— logo 右侧的字会被切掉。
+   改成按宽度撑满、高度自适应，完整可见，不靠放大。 */
 .card .ico img.wide{
-  transform:scale(1.55);
+  transform:none !important;
+  width:100% !important;
+  height:auto !important;
+  max-height:100% !important;
+  object-fit:contain !important;
   transform-origin:center;
 }
-.card:hover .ico img.wide{ transform:scale(1.62); }
+/* hover 不再额外放大，避免再次溢出 */
 /* ================= v4：用 font 简写强覆盖，确保真的变大 ================= */
 .side-item{ font:600 16px/1 "Microsoft YaHei UI",sans-serif !important; }
 .side-item .cnt{ font:700 15px/1 "Consolas",monospace !important; }
@@ -2381,3 +2391,46 @@ body.kbd-mode .card.is-active[data-sel="key"] .halo{
 #dbg[hidden]{ display:none !important; }
 #dbg b{ color:#ffd166; }
 #dbg i{ color:#ff6b9d; font-style:normal; }
+
+/* ============================================================
+   宽比例图标：最终覆盖（必须放在文件最末）
+   ────────────────────────────────────────────────────────────
+   上面 651 行那条 .card .ico img.wide 之所以没生效，是因为
+   2025 行的 .card .ico img{ height:100% !important } 在它**之后**，
+   同优先级下后者赢，height:auto 被顶掉了。
+   这里放到文件末尾，确保压过所有 .card .ico img 规则。
+   ============================================================ */
+.card .ico img.wide{
+  width:100% !important;
+  height:auto !important;
+  max-width:100% !important;
+  max-height:100% !important;
+  object-fit:contain !important;
+  transform:none !important;
+}
+/* ============================================================
+   浅色 / 白色 logo 在浅色卡片上看不清（例：黑神话的白色字标）
+   给图标本体加一圈极细的深色描边 —— 四向 drop-shadow 叠出来。
+   对彩色图标几乎无感，对白色字标能立刻读出来。
+   ============================================================ */
+.card .ico img{
+  filter:
+    drop-shadow(0 0 1px rgba(0,0,0,.55))
+    drop-shadow(0 0 1px rgba(0,0,0,.35));
+}
+/* ============================================================
+   宽比例图标：按宽度撑满后高度还是偏矮（横幅 logo 天生扁），
+   所以再放大到视觉上与方图标相当 —— 但这次不让它被裁：
+   只把「含 wide 图标的那个 .ico」开放 overflow，其余图标照旧被裁。
+   ============================================================ */
+.card .ico:has(img.wide){
+  overflow:visible !important;
+}
+.card .ico img.wide{
+  transform:scale(1.5) !important;
+  transform-origin:center !important;
+}
+/* 再放大一档：宽图标的横幅 logo 天生偏矮，1.5 仍显小 */
+.card .ico img.wide{
+  transform:scale(1.75) !important;
+}

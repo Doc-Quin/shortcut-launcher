@@ -111,6 +111,39 @@ try {
     $ahead = git rev-list --count "origin/master..HEAD" 2>$null
     if ($ahead -and [int]$ahead -gt 0) { Pass "领先 origin/master $ahead 个提交（待 push）" }
     else { Write-Host "  [note] 与 origin/master 无差异" -ForegroundColor DarkGray }
+
+# 8b. 本地 tag 是否都推到了远程 ——
+#     v1.8.3 那次就是 tag 没推上去，而这里仍然报「全部通过」。
+#     git ls-remote 要联网，失败只记 note，不阻塞。
+try {
+    $localTags = & git -C $base tag --list "v*" 2>$null
+    if (-not $localTags -or $localTags.Count -eq 0) {
+        Write-Host "  [note] 本地没有 tag" -ForegroundColor DarkGray
+    }
+    else {
+        $remoteRaw = & git -C $base ls-remote --tags origin 2>$null
+        if (-not $remoteRaw) {
+            Write-Host "  [note] 拿不到远程 tag（网络或代理不通），跳过远程 tag 检查" -ForegroundColor DarkGray
+        }
+        else {
+            $remoteTags = @()
+            foreach ($ln in $remoteRaw) {
+                if ($ln -match "refs/tags/([^\^]+?)(\^\{\})?$") { $remoteTags += $Matches[1] }
+            }
+            $missing = @()
+            foreach ($t in $localTags) { if ($remoteTags -notcontains $t) { $missing += $t } }
+            if ($missing.Count -gt 0) {
+                Fail ("这些 tag 还没推到远程：" + ($missing -join ", "))
+            }
+            else {
+                Pass ("本地 tag 都已推到远程（$($localTags.Count) 个）")
+            }
+        }
+    }
+}
+catch {
+    Write-Host "  [note] 远程 tag 检查异常：$($_.Exception.Message)" -ForegroundColor DarkGray
+}
 }
 finally { Pop-Location }
 
