@@ -340,10 +340,10 @@ if (-not $Root -or -not (Test-Path -LiteralPath $Root)) {
     exit 1
 }
 $rootFull = (Get-Item -LiteralPath $Root).FullName.TrimEnd('\')
-# 只认 .lnk、.exe、.bat 和文件夹。其它后缀（.url / .appref-ms / .txt …）一律忽略。
+# 只认 .lnk / .exe / .bat / .url / .appref-ms / .cmd / .com 和文件夹。其它后缀一律忽略。
 # 只读两层：根目录的文件 → 分类「其他」；一级子文件夹的文件 → 该文件夹名。
 # 第二层以下不再深入。
-$exts = @('.lnk', '.exe', '.bat')
+$exts = @('.lnk', '.exe', '.bat', '.url', '.appref-ms', '.cmd', '.com')
 
 $files = New-Object System.Collections.ArrayList
 foreach ($f in (Get-ChildItem -LiteralPath $rootFull -Force -File -ErrorAction SilentlyContinue)) {
