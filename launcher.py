@@ -18,6 +18,7 @@ import threading
 import time
 import traceback
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -160,6 +161,121 @@ def ensure_root() -> bool:
 LIB_JSON = os.path.join(DATA, "library.json")
 
 
+
+
+# ============ 版本与更新检查 ============
+APP_VERSION = "1.4.0"
+REPO_SLUG = "Doc-Quin/shortcut-launcher"
+REPO_URL = "https://github.com/" + REPO_SLUG
+
+
+def _ver_tuple(v: str):
+    out = []
+    for part in (v or "").lstrip("vV").split("."):
+        num = ""
+        for ch in part:
+            if ch.isdigit():
+                num += ch
+            else:
+                break
+        out.append(int(num) if num else 0)
+    while len(out) < 3:
+        out.append(0)
+    return tuple(out[:3])
+
+
+UPDATE_JSON = os.path.join(DATA, "update.json")
+
+
+def read_update_cache() -> dict:
+    try:
+        with open(UPDATE_JSON, "r", encoding="utf-8") as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def write_update_cache(d: dict) -> None:
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        with open(UPDATE_JSON, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def _fetch_latest_tag():
+    """真的去 GitHub 拿一次最新 tag；失败返回 None。"""
+    url = "https://api.github.com/repos/%s/tags" % REPO_SLUG
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "launch-menu/" + APP_VERSION,
+        "Accept": "application/vnd.github+json",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            tags = json.loads(r.read().decode("utf-8", "replace"))
+    except Exception as e:
+        log("update-check 网络失败（跳过）: " + str(e))
+        return None
+    latest = ""
+    for t in tags or []:
+        name = (t.get("name") or "").strip()
+        if not name:
+            continue
+        if not latest or _ver_tuple(name) > _ver_tuple(latest):
+            latest = name
+    return latest.lstrip("vV") or None
+
+
+def _refresh_update_cache() -> None:
+    """后台刷新一次，成功后落钉子。失败保持原钉子不动。"""
+    try:
+        latest = _fetch_latest_tag()
+        if not latest:
+            return
+        has = _ver_tuple(latest) > _ver_tuple(APP_VERSION)
+        cage = read_update_cache()
+        # 已经钉住的更高版本不要被低版本覆盖
+        if cage.get("hasUpdate") and _ver_tuple(cage.get("latest")) > _ver_tuple(latest):
+            return
+        write_update_cache({
+            "latest": latest,
+            "hasUpdate": has,
+            "current": APP_VERSION,
+            "checkedAt": time.strftime("%Y-%m-%d %H:%M:%S"),
+        })
+        log("update-check: current=%s latest=%s hasUpdate=%s（已钉住）" % (APP_VERSION, latest, has))
+    except Exception:
+        log("update-check 刷新异常:\n" + traceback.format_exc())
+
+
+def check_update() -> dict:
+    """先读钉子（本地缓存），有就立刻返回；同时后台刷新一次。
+
+    这样每次打开都能马上显示，不用等网络；网络失败也不影响已钉住的结果。
+    """
+    info = {
+        "ok": True,
+        "current": APP_VERSION,
+        "latest": "",
+        "hasUpdate": False,
+        "cached": False,
+        "repo": REPO_URL,
+        "releases": REPO_URL + "/releases",
+    }
+    cage = read_update_cache()
+    if cage:
+        # 钉子可能过期（比如用户已经手动更新到新版），用当前版本号再判一次
+        latest = cage.get("latest") or ""
+        if latest and _ver_tuple(latest) > _ver_tuple(APP_VERSION):
+            info["latest"] = latest
+            info["hasUpdate"] = True
+            info["cached"] = True
+            info["checkedAt"] = cage.get("checkedAt", "")
+    # 后台静默刷新，不阻塞本次响应
+    threading.Thread(target=_refresh_update_cache, daemon=True).start()
+    return info
 
 def _decode_out(b) -> str:
     """统一解码子进程输出：优先 UTF-8，失败退回系统代码页(GBK)，再不行忽略。"""
@@ -669,7 +785,9 @@ class Handler(BaseHTTPRequestHandler):
             with LCK:
                 apps = STATE["apps"]
                 meta = {
-        "rootInvalid": bool(STATE.get("root_invalid")),"root": STATE["root"], "builtAt": STATE["builtAt"],
+        "rootInvalid": bool(STATE.get("root_invalid")),
+        "version": APP_VERSION,
+        "repo": REPO_URL,"root": STATE["root"], "builtAt": STATE["builtAt"],
                         "port": STATE["port"], "count": len(apps)}
             # 分组：目录类（dir:xxx）按出现顺序排前面，内置类按固定顺序跟在后面
             groups = []
@@ -694,6 +812,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/ui":
             self._json({"ok": True, **read_ui()})
+            return
+
+        if path == "/api/update-check":
+            self._json(check_update())
             return
 
         if path == "/api/library":

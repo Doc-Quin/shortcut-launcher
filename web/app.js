@@ -212,6 +212,9 @@ async function boot() {
   bindChrome();
   applySideState();
   checkRootInvalid();
+  setTimeout(() => checkUpdate(true), 1200);
+  const _vn = document.getElementById('ver-num');
+  if (_vn && DATA.meta && DATA.meta.version) _vn.textContent = 'v' + DATA.meta.version;
   bindSideToggle();
   applyShowName();
   bindShowName();
@@ -1165,4 +1168,44 @@ function checkRootInvalid() {
     const el = $('#root-path');
     if (el) { el.value = path; el.focus(); el.select(); }
   }, 400);
+}
+
+/* ===== 检查更新：只提示 + 给仓库链接，不做热更新 ===== */
+let _updateTimer = null;
+
+function hideUpdateTip(instant) {
+  const el = document.getElementById('update-tip');
+  if (!el || el.hidden) return;
+  if (instant) { el.hidden = true; return; }
+  el.classList.add('is-out');
+  setTimeout(() => { el.hidden = true; el.classList.remove('is-out'); }, 500);
+}
+
+function showUpdateTip(latest, url) {
+  const el = document.getElementById('update-tip');
+  if (!el) return;
+  const txt = el.querySelector('.update-tip-text');
+  if (txt) txt.textContent = latest ? ('有新版本 v' + latest + ' · 去仓库看看') : '有新版本 · 去仓库看看';
+  el.href = url || 'https://github.com/Doc-Quin/shortcut-launcher/releases';
+  el.hidden = false;
+  el.classList.remove('is-out');
+  clearTimeout(_updateTimer);
+  // 每次打开显示 10 秒后自动消失
+  _updateTimer = setTimeout(() => hideUpdateTip(false), 10000);
+}
+
+async function checkUpdate(silent) {
+  try {
+    const r = await fetch('/api/update-check', { headers: { 'X-Menu-Key': '1' } }).then(x => x.json());
+    if (!silent) {
+      if (!r.ok) toast('检查更新失败：网络不可用或 GitHub 无响应', 'err', 4500);
+      else if (r.hasUpdate) toast('发现新版本 v' + r.latest + '，顶栏已显示提示', 'ok', 4500);
+      else toast('已是最新版本 v' + r.current, 'ok', 3000);
+    }
+    if (r.ok && r.hasUpdate) showUpdateTip(r.latest, r.releases);
+    return r;
+  } catch (e) {
+    if (!silent) toast('检查更新失败：' + e.message, 'err', 4500);
+    return null;
+  }
 }

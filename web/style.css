@@ -2053,3 +2053,68 @@ aside.side,
 .searchbox input{
   padding-right:14px !important;
 }
+
+/* ===== 顶部「有新版本」提示：白底高光字，与时钟同调性 ===== */
+.update-tip{
+  position:absolute;
+  right:172px;
+  top:50%;
+  transform:translateY(-50%) translateY(-2px);
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:7px 14px 8px;
+  border-radius:10px;
+  text-decoration:none;
+  background:rgba(255,255,255,.92);
+  color:#0a121e;
+  font-size:13px;
+  font-weight:800;
+  letter-spacing:.6px;
+  white-space:nowrap;
+  box-shadow:
+    0 0 0 1px rgba(255,255,255,.6),
+    0 6px 20px rgba(120,200,255,.35),
+    0 0 26px rgba(255,255,255,.28);
+  text-shadow:0 1px 0 rgba(255,255,255,.9);
+  cursor:pointer;
+  z-index:40;
+  transition:opacity .45s ease, transform .45s ease, box-shadow .2s ease;
+}
+.update-tip:hover{
+  box-shadow:
+    0 0 0 1px rgba(255,255,255,.85),
+    0 8px 26px rgba(120,200,255,.55),
+    0 0 34px rgba(255,255,255,.45);
+  transform:translateY(-50%) translateY(-3px);
+}
+.update-tip[hidden]{ display:none !important; }
+
+.update-tip.is-out{
+  opacity:0;
+  transform:translateY(-50%) translateY(-8px);
+  pointer-events:none;
+}
+
+.update-tip-dot{
+  width:7px;height:7px;border-radius:50%;
+  background:#12b886;
+  box-shadow:0 0 8px rgba(18,184,134,.9);
+  animation:updot 1.6s ease-in-out infinite;
+}
+@keyframes updot{
+  0%,100%{ opacity:1; transform:scale(1); }
+  50%    { opacity:.35; transform:scale(.72); }
+}
+
+.update-tip-text{
+  font-family:inherit;
+}
+
+.ver-line{
+  margin-top:14px;
+  font-size:11.5px;
+  color:rgba(160,190,220,.55);
+  letter-spacing:.3px;
+}
+.ver-line b{ color:rgba(190,225,255,.85); font-weight:700; }
