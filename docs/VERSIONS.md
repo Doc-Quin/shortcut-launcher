@@ -2,6 +2,28 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.7.5 — 日志只留两份：上一次 + 本次（2026-12-13）
+
+`data\launcher.log` 之前是纯追加，跑几个月就是几百 MB 的流水账。按需求改成**只保留两次会话**：
+
+```
+data\launcher.log        本次会话（启动时清空重写）
+data\launcher.prev.log   上一次会话（启动时从 launcher.log 改名而来，覆盖更早的 prev）
+```
+
+`rotate_log()` 在 `main()` 里、写第一行日志之前调用：
+
+```python
+if os.path.isfile(LOG) and os.path.getsize(LOG) > 0:
+    os.replace(LOG, prev)      # 原子改名，prev 已存在时直接覆盖
+open(LOG, "a", encoding="utf-8").close()
+```
+
+用 `os.replace` 而不是「删了再改名」——NTFS 上它是原子的，中途断电也不会留下两个半截文件。再早的日志不保留，不给磁盘堆垃圾。
+
+验证：连续重启两次，`data\launcher*.log` 恒为 2 个文件；`launcher.log` 每次只有当次的 5 行启动记录；`launcher.prev.log` 被上一次覆盖（不是累加）。
+
+**单实例复用不会轮转**：第二个实例走 `本目录的实例已在 47823，直接开窗口` 这条路径时会写日志但不调用 `rotate_log()`，所以复用不会把正在用的日志挪走。
 ### v1.7.4 — 快照被子集覆盖（第二次）；F11 改走原生全屏（2026-12-13）
 
 **① 快照又变 17 条**：v1.7.3 修了 `sortApps` 里的写入，但漏了 `/api/launch` 回调里那句：

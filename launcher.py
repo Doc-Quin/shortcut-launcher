@@ -189,7 +189,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.7.4"
+APP_VERSION = "1.7.5"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -492,6 +492,35 @@ def label_of(key: str) -> str:
     return "其他"
 
 # ---------------------------------------------------------------- 工具
+
+
+
+def rotate_log() -> None:
+    """只保留「上一次」和「本次」两份日志。
+
+    每次真正启动服务前调用一次：
+      launcher.log      -> launcher.prev.log   （上一次会话，覆盖更早的 prev）
+      launcher.log      -> 新建空文件          （本次会话从零开始写）
+    更早的日志不再保留 —— 目的是排障，两份就够了，不给磁盘堆垃圾。
+    """
+    prev = os.path.join(DATA, "launcher.prev.log")
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        if os.path.isfile(LOG) and os.path.getsize(LOG) > 0:
+            # 先删旧的 prev，再改名 —— Windows 上 os.replace 对"目标已存在"是允许的
+            try:
+                os.replace(LOG, prev)
+            except Exception:
+                # 极端情况（prev 被占用）就退一步：删掉 prev 再试一次
+                try:
+                    os.remove(prev)
+                except Exception:
+                    pass
+                os.replace(LOG, prev)
+        # 确保本次有文件可追加
+        open(LOG, "a", encoding="utf-8").close()
+    except Exception:
+        pass
 
 
 def log(msg: str) -> None:
@@ -1297,6 +1326,7 @@ def main() -> None:
     except Exception:
         pass
     os.makedirs(DATA, exist_ok=True)
+    rotate_log()          # 上一次的日志归档为 launcher.prev.log，更早的丢弃
     log("=" * 60)
     log("启动器进程 PID=%d" % os.getpid())
 
