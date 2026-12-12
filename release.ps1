@@ -88,7 +88,27 @@ try {
 }
 finally { Pop-Location }
 
-# 8. Python 语法
+# 8. 运行中的实例版本是否跟源码一致
+#    「改了 APP_VERSION 但没重启」会让顶栏一直显示旧版本，肉眼很难判断。
+#    这里直接问服务，比对 meta.version。
+$running = ''
+try {
+    $r = Invoke-WebRequest 'http://127.0.0.1:47823/api/apps' -UseBasicParsing -TimeoutSec 3
+    $running = ($r.Content | ConvertFrom-Json).meta.version
+}
+catch { $running = '' }
+
+if (-not $running) {
+    Write-Host "  [note] 没有实例在跑（或端口不是 47823）" -ForegroundColor DarkGray
+}
+elseif ($running -eq $ver) {
+    Pass "运行中的实例已是 v$running"
+}
+else {
+    Fail "实例在跑 v$running，源码是 v$ver —— 需要重启窗口才生效"
+}
+
+# 9. Python 语法
 try { python -c "import ast,sys; ast.parse(open(r'$py',encoding='utf-8').read())" 2>$null; Pass "launcher.py 语法通过" }
 catch { Fail "launcher.py 语法错误" }
 
