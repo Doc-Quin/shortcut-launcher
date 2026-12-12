@@ -189,7 +189,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.7.3"
+APP_VERSION = "1.7.4"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -740,6 +740,35 @@ def _apply_app_icon():
     log("没等到窗口句柄，图标未设置")
 
 
+
+class _JsApi:
+    """暴露给页面 JS 的原生能力。
+
+    为什么需要它：WebView2 默认把 CoreWebView2Settings.IsFullScreenAllowed 关着，
+    页面里调 document.documentElement.requestFullscreen() 会被静默拒绝（F11 就没反应）。
+    pywebview 的 window.toggle_fullscreen() 是直接改 Win32 窗口样式，绕开这个限制。
+    """
+
+    def __init__(self):
+        self._win = None
+
+    def bind(self, win):
+        self._win = win
+
+    def toggle_full(self):
+        try:
+            if self._win is None:
+                return {"ok": False, "error": "窗口未就绪"}
+            self._win.toggle_fullscreen()
+            return {"ok": True}
+        except Exception as e:
+            log("toggle_full 失败: " + str(e))
+            return {"ok": False, "error": str(e)}
+
+
+_JS_API = _JsApi()
+
+
 def open_window_webview(port: int, w: int, h: int, x: int, y: int) -> bool:
     """用 WebView2 直接开窗：不留浏览器进程、不建 profile、启动更快。
     成功返回 True（窗口关掉才返回），失败返回 False 让调用方回退 Edge。"""
@@ -748,7 +777,7 @@ def open_window_webview(port: int, w: int, h: int, x: int, y: int) -> bool:
         import webview
 
         log("外壳: WebView2 (pywebview) %dx%d @ (%d,%d)" % (w, h, x, y))
-        webview.create_window(
+        _win = webview.create_window(
             "启动菜单",
             url,
             width=w,
@@ -759,7 +788,9 @@ def open_window_webview(port: int, w: int, h: int, x: int, y: int) -> bool:
             frameless=False,
             easy_drag=False,
             background_color="#05070d",
+            js_api=_JS_API,
         )
+        _JS_API.bind(_win)
         # 必须显式指定 edgechromium：不指定时 pywebview 会挑 winforms/mshtml，
         # 窗口静默创建失败（不抛异常、进程在跑、系统里却查不到窗口）。
         # 控制台必须真实存在，pywebview 的 edgechromium 后端才能完成 COM 初始化；

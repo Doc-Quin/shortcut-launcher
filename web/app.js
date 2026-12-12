@@ -616,9 +616,12 @@ async function launch(app, node) {
           if (i > 0) { snap.splice(i, 1); snap.unshift(app.id); saveAppOrder(snap); }
           else if (i < 0) { snap.unshift(app.id); saveAppOrder(snap); }
         } else {
-          // 还没有快照（第一次开常用优先）：让它按用量算一次并落快照
-          computeByUsage(APPS.slice());
-          saveAppOrder(APPS.map(a => a.id));
+          // 还没有快照（第一次开常用优先）：按用量算一次并落快照。
+          // 注意用 DATA.apps 而不是 APPS —— APPS 是「当前分类」的列表，
+          // 在子分类里只有十几条，拿去存快照会把 76 条的全量顺序删成 17 条。
+          const full = (DATA && DATA.apps ? DATA.apps.slice() : APPS.slice());
+          computeByUsage(full);
+          saveAppOrder(full.map(a => a.id));
         }
         const cur = curGroup;
         selectGroup(cur, true);
@@ -779,9 +782,22 @@ function cycleGroup(dir) {
   selectGroup(keys[i]);
 }
 
-function toggleFull() {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen().catch(() => { });
+async function toggleFull() {
+  // WebView2 默认不允许页面调 requestFullscreen（host 的 IsFullScreenAllowed
+  // 是关的），必须走 pywebview 暴露的原生方法，它直接改 Win32 窗口样式。
+  try {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.toggle_full) {
+      await window.pywebview.api.toggle_full();
+      return;
+    }
+  } catch (e) { /* 落到下面 */ }
+
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch (e) {
+    toast('全屏切换失败', 'err', 2000);
+  }
 }
 
 /* ---------------- 搜索 / 滚轮 ---------------- */

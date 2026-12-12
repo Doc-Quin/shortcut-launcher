@@ -2,6 +2,33 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.7.4 — 快照被子集覆盖（第二次）；F11 改走原生全屏（2026-12-13）
+
+**① 快照又变 17 条**：v1.7.3 修了 `sortApps` 里的写入，但漏了 `/api/launch` 回调里那句：
+
+```js
+saveAppOrder(APPS.map(a => a.id));   // APPS 是「当前分类」的列表
+```
+
+在子分类里 `APPS` 只有十几条，存进去就把 76 条的全量顺序删成子集。改成 `DATA.apps.slice()`（永远是全量）。
+
+现在任何写快照的地方都必须过一遍 `DATA.apps`，`APPS` 只用于渲染。
+
+**② F11 没反应**：WebView2 默认 `CoreWebView2Settings.IsFullScreenAllowed = false`，页面里 `document.documentElement.requestFullscreen()` 会被**静默拒绝**（返回的 Promise reject，`.catch(() => {})` 把错误吞了，所以看起来就是「按了没反应」）。
+
+修法：给 pywebview 挂一个 `js_api` 对象，暴露 `toggle_full()`，内部调 `window.toggle_fullscreen()`——那是直接改 Win32 窗口样式（`SetWindowLong` + `SetWindowPos`），完全绕开 WebView2 的权限限制。
+
+```python
+class _JsApi:
+    def toggle_full(self):
+        self._win.toggle_fullscreen()
+        return {"ok": True}
+
+_win = webview.create_window(..., js_api=_JS_API)
+_JS_API.bind(_win)
+```
+
+前端 `toggleFull()` 先试 `window.pywebview.api.toggle_full()`，失败才回退浏览器 API。
 ### v1.7.3 — 「常用优先」重启后失效：usage 被冻在启动那一刻（2026-12-13）
 
 复现路径：开常用优先 → 打开 Everything（触发置顶）→ 关程序 → 再开 → **常用优先和置顶全没了**。
