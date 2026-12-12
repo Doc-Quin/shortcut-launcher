@@ -389,7 +389,6 @@ function attachSideDropZone() {
     if (src) src.classList.remove('dragging');
     clearDropHints();
     _dragKey = null;
-    toast('侧栏顺序已保存', 'ok', 1600);
   });
 }
 function groupLabel(key) {
