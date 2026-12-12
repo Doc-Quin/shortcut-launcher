@@ -2,6 +2,30 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.7.2 — ui.json 竞态：设置回默认的真凶（2026-12-13）
+
+`write_ui()` 之前是 `open(UI_JSON, "w")` 直接覆盖。写入的那一瞬间文件被截断成 0 字节，此时任何并发的 `read_ui()` 都只能拿到 `{}`——而 `/api/set-ui` 是「读 → 合并本次字段 → 写回」，拿到 `{}` 就意味着**写回去的只有这一次改动的那个键**，其余全部消失。
+
+用户看到的「调整的好好的，重启几次就回默认」就是这个：不是 localStorage 没落盘，是磁盘上的文件被自己人清掉了。
+
+**修法**：
+
+```python
+UI_LOCK = threading.Lock()          # 必须在 read_ui 之前定义
+
+def write_ui(d):
+    with UI_LOCK:
+        tmp = UI_JSON + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())     # 落盘，不只落页缓存
+        os.replace(tmp, UI_JSON)     # 原子替换，读的一方永远看到完整文件
+```
+
+`read_ui()` 同样加锁，并且空内容直接返回 `{}` 而不是抛异常（`json.loads("")` 会抛，被 except 吞掉后也是 `{}`，但显式判空更清楚）。
+
+**验证**：连续三轮「改值 → `Stop-Process -Force` 强杀 → 重启 → 读回」，值分别保持 41 / 42 / 43，键数稳定 14，无一丢失。
 ### v1.7.1 — 关闭常用优先立刻回名称序；子分类不再污染全量快照（2026-12-13）
 
 - **① 关掉不生效**：`sortApps` 之前两种模式都先 `applyAppOrder()`（走快照），所以关掉常用优先后顺序纹丝不动。现在 `fav=false` 直接 `arr.sort(byName)`，快照只在「开着」时才有意义。拨开关两个方向都 `removeItem(APPORDER_KEY)`。

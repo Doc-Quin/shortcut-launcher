@@ -189,7 +189,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.7.1"
+APP_VERSION = "1.7.2"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -367,22 +367,40 @@ def write_lib(d: dict) -> None:
         log("write_lib failed:\n" + traceback.format_exc())
 
 
-def read_ui():
+UI_LOCK = threading.Lock()   # 保护 ui.json 的并发读写
+
+
+def read_ui() -> dict:
     try:
-        with open(UI_JSON, "r", encoding="utf-8") as f:
-            d = json.load(f)
+        with UI_LOCK:
+            with open(UI_JSON, "r", encoding="utf-8") as f:
+                raw = f.read()
+        if not raw.strip():
+            return {}
+        d = json.loads(raw)
         return d if isinstance(d, dict) else {}
     except Exception:
         return {}
 
 
 def write_ui(d):
+    """原子写：先写临时文件再 os.replace。
+
+    直接 open(UI_JSON, "w") 会在写入过程中把文件截成空的，
+    这期间任何 read_ui() 都只能拿到 {} —— 然后那次写回就把配置整个清掉了。
+    这是「重启几次设置回默认」的真正原因。
+    """
     try:
         os.makedirs(os.path.dirname(UI_JSON), exist_ok=True)
-        with open(UI_JSON, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False)
+        with UI_LOCK:
+            tmp = UI_JSON + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, UI_JSON)
     except Exception:
-        pass
+        log("write_ui failed:\n" + traceback.format_exc())
 
 # ---------------------------------------------------------------- 分组
 # 顺序即左侧栏顺序；先查精确名覆盖表，再看子目录，再按关键词，全不中归「其他」
