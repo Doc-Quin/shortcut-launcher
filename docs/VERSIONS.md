@@ -2,6 +2,12 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.6.1 — WebView2 模式的三个窗格细节（2026-12-13）
+
+- **隐藏控制台**：`python.exe` 必须真实持有控制台，edgechromium 后端的 COM 才能初始化；但用户不该看见黑框。做法是建窗后起一个短命线程反复 `ShowWindow(GetConsoleWindow(), SW_HIDE)`（控制台窗口是异步创建的，只调一次会藏空）。`.vbs` 同步改成 `Run(..., 7, ...)` 最小化启动做双保险。
+- **恢复程序自己的图标**：`python.exe` 启动时 Windows 给窗口和任务栏用 Python 的图标。两处都要改——`SetCurrentProcessExplicitAppUserModelID("YG.LaunchMenu.1")` 管任务栏分组，`WM_SETICON`（ICON_BIG 32px + ICON_SMALL 16px）管窗口标题栏。窗口句柄要轮询等（`create_window` 之后 hwnd 还不存在）。
+- **关窗即退出**：`webview.start()` 返回后 `os._exit(0)`，否则 WebView2 的 COM 对象和子进程不保证回收，`python.exe` 会残留。
+- **GPU 默认开启**，动效/毛玻璃/渐变全部保留；`MENU_NO_GPU=1` 作为显卡驱动冲突时的逃生门。
 ### v1.6.0 — 与 Edge 解耦：改用 WebView2 进程内渲染（2026-12-13）
 
 **不再依赖 Edge 的 `--app` 模式**。窗口由 Python 自己创建，内嵌系统 WebView2 渲染，不启动浏览器进程、不建 `.edge-profile`。

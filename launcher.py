@@ -14,6 +14,15 @@ import re
 import socket
 import subprocess
 
+# WebView2 启动参数：必须在 import webview 之前设好，否则 pywebview 已经读过一次。
+# GPU 默认保留——动效、毛玻璃、渐变都靠它，关掉会明显发卡。
+# 万一某台机器的显卡驱动和 Chromium 打架（表现为卡死/花屏/蓝屏），
+# 设 MENU_NO_GPU=1 再启动，会退回纯软件渲染。
+_gpu_args = "--renderer-process-limit=1 --disable-background-networking --disable-component-update"
+if (os.environ.get("MENU_NO_GPU") or "").strip() == "1":
+    _gpu_args += " --disable-gpu --disable-gpu-compositing --disable-gpu-rasterization --disable-software-rasterizer"
+os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", _gpu_args)
+
 # pythonw 下 sys.stdout / sys.stderr 是 None，pywebview 的 edgechromium 后端
 # （走 pythonnet/COM）在这种环境下会静默创建窗口失败——进程在跑，窗口不出现。
 # 给它们一个真实文件句柄就能正常出窗。
@@ -180,7 +189,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.6.1"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -658,23 +667,61 @@ def _shell_mode() -> str:
         return "edge"
 
 
+def _apply_app_icon():
+    """把任务栏和窗口标题栏的图标换成程序自己的 icon.ico。
+
+    python.exe 启动时 Windows 会给窗口和任务栏用 Python 的图标，
+    必须显式覆盖：AppUserModelID 管任务栏分组，WM_SETICON 管窗口本身。
+    """
+    ico = os.path.join(BASE, "icon.ico")
+    if not os.path.isfile(ico):
+        log("icon.ico 不存在，跳过设图标")
+        return
+    try:
+        import ctypes as C
+        from ctypes import wintypes
+    except Exception:
+        return
+
+    # 1) 任务栏：先声明自己的 AppUserModelID，任务栏就不再按 python.exe 分组
+    try:
+        C.windll.shell32.SetCurrentProcessExplicitAppUserModelID("YG.LaunchMenu.1")
+    except Exception:
+        pass
+
+    # 2) 窗口图标：等窗口真正出现再改（create_window 之后 hwnd 可能还没建好）
+    WM_SETICON = 0x0080
+    ICON_SMALL, ICON_BIG = 0, 1
+    IMAGE_ICON = 1
+    LR_LOADFROMFILE, LR_DEFAULTSIZE = 0x0010, 0x0040
+
+    import time as _t
+    for _ in range(120):        # 最多等 6 秒
+        hwnd = C.windll.user32.FindWindowW(None, "启动菜单")
+        if hwnd:
+            for size, which in ((32, ICON_BIG), (16, ICON_SMALL)):
+                h = C.windll.user32.LoadImageW(
+                    None, ico, IMAGE_ICON, size, size, LR_LOADFROMFILE
+                )
+                if not h:
+                    h = C.windll.user32.LoadImageW(
+                        None, ico, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE
+                    )
+                if h:
+                    C.windll.user32.SendMessageW(hwnd, WM_SETICON, which, h)
+            log("窗口图标已设为 icon.ico")
+            return
+        _t.sleep(0.05)
+    log("没等到窗口句柄，图标未设置")
+
+
 def open_window_webview(port: int, w: int, h: int, x: int, y: int) -> bool:
     """用 WebView2 直接开窗：不留浏览器进程、不建 profile、启动更快。
     成功返回 True（窗口关掉才返回），失败返回 False 让调用方回退 Edge。"""
     url = "http://127.0.0.1:%d/" % port
     try:
         import webview
-        # 压子进程数量：WebView2 默认开一堆 utility/renderer，内存比 Edge 还高。
-        # 保留 GPU（RGB 流光和毛玻璃要用），其余能关的都关。
-        os.environ.setdefault(
-            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "--renderer-process-limit=1 "
-            "--disable-features=Translate,MediaRouter,msEdgeSyncPromoUI,EdgeSyncPromo,"
-            "msEdgeIdentityFeature,msImplicitSignin,EdgeCollectionsPromo,msEdgeWelcomePage "
-            "--disable-background-networking --disable-component-update "
-            "--disable-features=CalculateNativeWinOcclusion "
-            "--js-flags=--max-old-space-size=256",
-        )
+
         log("外壳: WebView2 (pywebview) %dx%d @ (%d,%d)" % (w, h, x, y))
         webview.create_window(
             "启动菜单",
@@ -690,17 +737,31 @@ def open_window_webview(port: int, w: int, h: int, x: int, y: int) -> bool:
         )
         # 必须显式指定 edgechromium：不指定时 pywebview 会挑 winforms/mshtml，
         # 窗口静默创建失败（不抛异常、进程在跑、系统里却查不到窗口）。
-        # 控制台必须存在 pywebview 才能初始化 COM，但用户不该看见它——
-        # 窗口一建好就把控制台藏起来。
-        try:
-            import ctypes as _ct
-            _hwnd = _ct.windll.kernel32.GetConsoleWindow()
-            if _hwnd:
-                _ct.windll.user32.ShowWindow(_hwnd, 0)   # SW_HIDE
-        except Exception:
-            pass
+        # 控制台必须真实存在，pywebview 的 edgechromium 后端才能完成 COM 初始化；
+        # 但用户不该看见它。做法：建窗后立刻藏，起一个短命监视线程反复确认，
+        # 因为控制台窗口可能在 create_window 之后才被真正创建出来。
+        def _hide_console(tries=60, interval=0.05):
+            import time as _t
+            try:
+                import ctypes as _ct
+            except Exception:
+                return
+            for _ in range(tries):
+                hwnd = _ct.windll.kernel32.GetConsoleWindow()
+                if hwnd:
+                    _ct.windll.user32.ShowWindow(hwnd, 0)   # SW_HIDE
+                _t.sleep(interval)
+
+        threading.Thread(target=_hide_console, daemon=True).start()
+        threading.Thread(target=_apply_app_icon, daemon=True).start()
         webview.start(gui="edgechromium")   # 阻塞到窗口关闭；服务在 daemon 线程里继续跑
         log("WebView2 窗口已关闭，退出")
+        # 窗口关闭 = 结束整个程序。daemon 线程会随解释器退出，但 WebView2 的
+        # 子进程和 COM 对象不一定立刻回收，硬退一次最干净。
+        try:
+            os._exit(0)
+        except Exception:
+            return True
         return True
     except Exception:
         log("WebView2 启动失败，回退 Edge：\n" + traceback.format_exc())
