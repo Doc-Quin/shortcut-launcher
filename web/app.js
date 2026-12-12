@@ -1186,7 +1186,7 @@ function showUpdateTip(latest, url) {
   if (!el) return;
   const txt = el.querySelector('.update-tip-text');
   if (txt) txt.textContent = latest ? ('有新版本 v' + latest + ' · 去仓库看看') : '有新版本 · 去仓库看看';
-  el.href = url || 'https://github.com/Doc-Quin/shortcut-launcher/releases';
+  el.href = url || 'https://github.com/Doc-Quin/shortcut-launcher';
   el.hidden = false;
   el.classList.remove('is-out');
   clearTimeout(_updateTimer);
@@ -1211,37 +1211,34 @@ async function checkUpdate(silent) {
 }
 
 
-/* ===== 「检查更新」按钮：检查中状态 + 结果反馈 ===== */
-(function bindCheckUpdate() {
-  const btn = document.getElementById('btn-checkupdate');
-  if (!btn) return;
 
-  btn.addEventListener('click', async () => {
-    if (btn.dataset.busy === '1') return;
-    btn.dataset.busy = '1';
+/* ===== 「检查更新」按钮（onclick 调用，避免脚本早于按钮执行时绑不上） ===== */
+async function runCheckUpdate(btn) {
+  if (!btn || btn.dataset.busy === '1') return;
+  btn.dataset.busy = '1';
 
-    const oldText = btn.textContent;
-    btn.textContent = '检查中…';
-    btn.disabled = true;
-    toast('正在连接 GitHub 检查更新…', '', 2000);
+  const oldText = btn.textContent;
+  btn.textContent = '检查中…';
+  btn.disabled = true;
+  toast('正在连接 GitHub 检查更新…', '', 2000);
 
-    try {
-      const r = await checkUpdate(true);   // silent: 结果由下面统一提示
-      if (!r) {
-        toast('检查更新失败：无法连接 GitHub（可能是网络问题）', 'err', 5000);
-      } else if (!r.ok) {
-        toast('检查更新失败：' + (r.error || '未知错误'), 'err', 5000);
-      } else if (r.hasUpdate) {
-        toast('发现新版本 v' + r.latest + '，顶栏已显示提示', 'ok', 5000);
-      } else {
-        toast('已是最新版本 v' + r.current, 'ok', 3200);
-      }
-    } catch (e) {
-      toast('检查更新失败：' + e.message, 'err', 5000);
-    } finally {
-      btn.textContent = oldText;
-      btn.disabled = false;
-      delete btn.dataset.busy;
+  try {
+    const r = await checkUpdate(true);
+    if (!r) {
+      toast('检查更新失败：无法连接 GitHub（可能是网络问题）', 'err', 5000);
+    } else if (!r.ok) {
+      toast('检查更新失败：' + (r.error || '未知错误'), 'err', 5000);
+    } else if (r.hasUpdate) {
+      toast('发现新版本 v' + r.latest + '，顶栏已显示提示', 'ok', 5000);
+    } else {
+      toast('已是最新版本 v' + r.current, 'ok', 3200);
     }
-  });
-})();
+  } catch (e) {
+    toast('检查更新失败：' + (e && e.message ? e.message : e), 'err', 5000);
+  } finally {
+    btn.textContent = oldText;
+    btn.disabled = false;
+    delete btn.dataset.busy;
+  }
+}
+window.runCheckUpdate = runCheckUpdate;

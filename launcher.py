@@ -251,9 +251,11 @@ def _refresh_update_cache() -> None:
 
 
 def check_update(force: bool = False) -> dict:
-    """先读钉子（本地缓存），有就立刻返回；同时后台刷新一次。
+    """有钉子就只读钉子（不联网）；没钉子才真的检查一次。
 
-    这样每次打开都能马上显示，不用等网络；网络失败也不影响已钉住的结果。
+    - 启动时：钉子存在 → 立刻返回，不 fetch
+              钉子不存在 → 同步 fetch 一次并落钉子
+    - 手动点「检查更新」（force=True）→ 无视钉子，强制 fetch 一次
     """
     info = {
         "ok": True,
@@ -262,29 +264,48 @@ def check_update(force: bool = False) -> dict:
         "hasUpdate": False,
         "cached": False,
         "repo": REPO_URL,
-        "releases": REPO_URL + "/releases",
+        "releases": REPO_URL,   # 指向仓库主页（还没发 Release，releases 页是空的）
     }
+
     cage = read_update_cache()
-    if cage:
-        # 钉子可能过期（比如用户已经手动更新到新版），用当前版本号再判一次
-        latest = cage.get("latest") or ""
-        if latest and _ver_tuple(latest) > _ver_tuple(APP_VERSION):
-            info["latest"] = latest
-            info["hasUpdate"] = True
-            info["cached"] = True
-            info["checkedAt"] = cage.get("checkedAt", "")
-    # 手动点击（force）时不只刷后台，直接同步拿一次结果
-    if force:
-        _refresh_update_cache()
-        cage2 = read_update_cache()
-        latest2 = cage2.get("latest") or ""
-        info["latest"] = latest2
-        info["hasUpdate"] = bool(latest2) and _ver_tuple(latest2) > _ver_tuple(APP_VERSION)
-        info["cached"] = False
-        info["checkedAt"] = cage2.get("checkedAt", "")
+    latest = (cage.get("latest") or "") if cage else ""
+
+    if latest and not force:
+        # 有钉子：直接用，不联网
+        info["latest"] = latest
+        info["hasUpdate"] = _ver_tuple(latest) > _ver_tuple(APP_VERSION)
+        info["cached"] = True
+        info["checkedAt"] = cage.get("checkedAt", "")
         return info
-    # 后台静默刷新，不阻塞本次响应
-    threading.Thread(target=_refresh_update_cache, daemon=True).start()
+
+    # 没钉子 / 强制检查：真的去拿一次
+    got = _fetch_latest_tag()
+    if got:
+        has = _ver_tuple(got) > _ver_tuple(APP_VERSION)
+        write_update_cache({
+            "latest": got,
+            "hasUpdate": has,
+            "current": APP_VERSION,
+            "checkedAt": time.strftime("%Y-%m-%d %H:%M:%S"),
+        })
+        info["latest"] = got
+        info["hasUpdate"] = has
+        info["checkedAt"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        log("update-check: current=%s latest=%s hasUpdate=%s（已钉住）" % (APP_VERSION, got, has))
+        return info
+
+    # 网络失败：如果 force 手动检查，明确告诉调用方失败；启动时静默跳过
+    if force:
+        info["ok"] = False
+        info["error"] = "无法连接 GitHub（网络不可用）"
+        log("update-check: 手动检查失败，网络不通")
+        return info
+
+    # 启动路径 + 没钉子 + 网络失败 → 静默跳过
+    if latest:
+        info["latest"] = latest
+        info["hasUpdate"] = _ver_tuple(latest) > _ver_tuple(APP_VERSION)
+        info["cached"] = True
     return info
 
 def _decode_out(b) -> str:
