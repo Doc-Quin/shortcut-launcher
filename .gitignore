@@ -1,0 +1,18 @@
+# 运行时生成（每台机器不同，不进版本库）
+data/
+
+# Edge 独立 profile（缓存、锁文件）
+.edge-profile/
+
+# 日志
+*.log
+launcher.log
+
+# Python
+__pycache__/
+*.pyc
+
+# 系统
+Thumbs.db
+desktop.ini
+.DS_Store

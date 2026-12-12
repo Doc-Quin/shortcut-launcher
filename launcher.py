@@ -1,0 +1,716 @@
+# -*- coding: utf-8 -*-
+"""
+启动菜单 —— 本地启动器服务
+  · 扫描结果由 build.ps1 产出（data/apps.json + data/icons/*.png）
+  · 本进程只做三件事：发静态页、报应用清单、按双击语义启动程序
+  · 界面在 Edge 的 --app 窗口里跑，没有地址栏，看起来就是个客户端
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(BASE, "data")
+WEB = os.path.join(BASE, "web")
+ICONS = os.path.join(DATA, "icons")
+APPS_JSON = os.path.join(DATA, "apps.json")
+LOG = os.path.join(DATA, "launcher.log")
+
+STATE = {"apps": [], "root": "", "builtAt": "", "port": 0, "edge": None, "shutting": False}
+LCK = threading.Lock()
+
+# 界面设置（背景图等）单独存，不跟 apps.json 混
+UI_BG_DIR = os.path.join(BASE, "data", "backgrounds")
+UI_JSON = os.path.join(BASE, "data", "ui.json")
+
+
+def read_ui():
+    try:
+        with open(UI_JSON, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def write_ui(d):
+    try:
+        os.makedirs(os.path.dirname(UI_JSON), exist_ok=True)
+        with open(UI_JSON, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+# ---------------------------------------------------------------- 分组
+# 顺序即左侧栏顺序；先查精确名覆盖表，再看子目录，再按关键词，全不中归「其他」
+NAME_OVERRIDE = {
+    "steam": "game",          # steam:// 链接太多，靠名字兜住本体
+    "blender": "create",      # 虽然是 steam 装的，但它是创作软件
+    "小婉 2.0": "tool",
+    "杂项": "other",
+}
+
+GROUPS = [
+    ("game",   "游戏", ["steam.exe", "epic games", "epicgames", "battlenet", "战网", "wegame",
+                        "英雄联盟", "绝区零", "守望先锋", "暗黑", "魔兽", "黑神话", "明末",
+                        "final fantasy", "ff7", "monster hunter", "stardew", "星露谷", "goose",
+                        "鹅鸭杀", "辍学", "三角战略", "mumu", "模拟器", "lossless", "wallpaper",
+                        "壁纸", "xivlauncher", "ffxiv", "雷神", "王者", "万象棋", "rpg maker",
+                        "daigassou", "rungameid"]),
+    ("live",   "直播", ["obs", "直播姬", "弹幕", "vtube", "rvc"]),
+    ("create", "创作", ["blender", "aseprite", "fl studio", "fl64", "sd-webui", "启动器",
+                        "sai", "photoshop", "premiere", "after effects", "audition", "figma",
+                        "剪映", "达芬奇", "davinci"]),
+    ("dev",    "开发", ["visual studio", "vscode", "code.exe", "git", "github", "unity",
+                        "unreal", "deepseek harness", "python", "node.js", "idea", "clion",
+                        "pycharm", "webstorm", "android studio", "docker"]),
+    ("office", "办公", ["word", "excel", "powerpoint", "office", "outlook", "onenote",
+                        "wps", "notion", "obsidian", "typora"]),
+    ("social", "社交", ["qq", "微信", "wechat", "飞书", "feishu", "lark", "钉钉", "discord",
+                        "telegram", "腾讯会议", "zoom"]),
+    ("media",  "影音", ["potplayer", "格式播放器", "vlc", "spotify", "网易云", "foobar", "mpc"]),
+    ("tool",   "工具", ["360", "everything", "todesk", "idm", "internet download manager",
+                        "格式工厂", "图吧", "nvidia", "clash", "爱思", "百度网盘", "迅雷",
+                        "vmware", "7-zip", "winrar", "bandizip", "teamviewer", "anydesk",
+                        "aida64", "cpu-z"]),
+]
+
+SUBGROUP = {"游戏": "game", "直播用": "live"}
+
+
+# 目录名 → 内置分类 的别名（常见叫法映射；不认识的名字自成分类）
+DIR_ALIAS = {
+    "游戏": "game", "games": "game", "game": "game",
+    "直播": "live", "直播用": "live", "live": "live",
+    "创作": "create", "create": "create",
+    "开发": "dev", "dev": "dev", "program": "dev", "编程": "dev",
+    "办公": "office", "office": "office", "work": "office",
+    "社交": "social", "social": "social",
+    "影音": "media", "media": "media", "音乐": "media",
+    "工具": "tool", "tool": "tool", "tools": "tool", "实用工具": "tool",
+}
+
+
+def classify(app: dict) -> str:
+    """分组策略：优先用快捷方式所在的子目录名（这样别的用户目录结构不同也能自适应），
+    只有放在根目录的条目才退回关键词猜测。"""
+    sub = (app.get("sub") or "").strip()
+    if sub:
+        # 目录名是常见叫法就并进内置分类（避免「游戏」和 dir:游戏 重复），
+        # 不认识的目录名单独成为一个分类，名字直接用它
+        whole = DIR_ALIAS.get(sub) or DIR_ALIAS.get(sub.lower())
+        if whole:
+            return whole
+        return "dir:" + sub
+    name = (app.get("name") or "").strip()
+    over = NAME_OVERRIDE.get(name.lower())
+    if over:
+        return over
+    hay = " ".join([
+        app.get("name", ""), app.get("file", ""),
+        app.get("target", ""), app.get("args", ""),
+    ]).lower()
+    for key, _label, words in GROUPS:
+        for w in words:
+            if w.lower() in hay:
+                return key
+    return "other"
+
+
+GROUP_LABELS = [(k, l) for k, l, _ in GROUPS] + [("other", "其他")]
+
+
+def label_of(key: str) -> str:
+    """dir:xxx 取目录名当分类名；其余查内置表。"""
+    if key.startswith("dir:"):
+        return key[4:]
+    for k, l in GROUP_LABELS:
+        if k == key:
+            return l
+    return "其他"
+
+# ---------------------------------------------------------------- 工具
+
+
+def log(msg: str) -> None:
+    line = time.strftime("%Y-%m-%d %H:%M:%S") + "  " + str(msg)
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
+
+
+_MTIME = {"v": 0.0}
+
+
+def maybe_reload() -> None:
+    """apps.json 被 build 更新过就重新载入，不用重启进程"""
+    try:
+        m = os.path.getmtime(APPS_JSON)
+        if m != _MTIME["v"]:
+            _MTIME["v"] = m
+            load_apps()
+    except Exception:
+        pass
+
+
+def load_apps() -> bool:
+    if not os.path.isfile(APPS_JSON):
+        return False
+    try:
+        with open(APPS_JSON, "r", encoding="utf-8-sig") as f:
+            payload = json.load(f)
+    except Exception:
+        log("apps.json 读取失败:\n" + traceback.format_exc())
+        return False
+    apps = payload.get("apps") or []
+    for a in apps:
+        a["group"] = classify(a)
+        if a.get("icon"):
+            a["iconUrl"] = "/icons/" + os.path.basename(a["icon"])
+    with LCK:
+        STATE["apps"] = apps
+        STATE["root"] = payload.get("root", "")
+        STATE["builtAt"] = payload.get("builtAt", "")
+    try:
+        _MTIME["v"] = os.path.getmtime(APPS_JSON)
+    except Exception:
+        pass
+    return True
+
+
+def run_build(force: bool = False) -> tuple[bool, str]:
+    """调 PowerShell 重扫目录。返回 (ok, 输出尾部)"""
+    ps = os.path.join(BASE, "build.ps1")
+    if not os.path.isfile(ps):
+        return False, "build.ps1 缺失"
+    root = STATE.get("root") or r"C:\Users\Administrator\Desktop\快捷方式"
+    cmd = [
+        "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+        "-File", ps, "-Root", root,
+    ]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=180,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        out = (p.stdout or "") + (p.stderr or "")
+        log("build 完成: " + out.strip()[-500:])
+        ok = p.returncode == 0 and "APPS:" in (p.stdout or "")
+        if ok:
+            load_apps()
+        return ok, out.strip()[-800:]
+    except Exception:
+        log("build 异常:\n" + traceback.format_exc())
+        return False, "扫描失败，详见 data\\launcher.log"
+
+
+def url_of_shortcut(app: dict) -> str:
+    """把 .url 快捷方式里的真实 URL 抠出来（比让 shell 猜更稳）"""
+    path = app.get("path") or ""
+    if app.get("kind") != "url" or not os.path.isfile(path):
+        return ""
+    try:
+        with open(path, "r", encoding="utf-8-sig", errors="ignore") as f:
+            for line in f:
+                m = re.match(r"\s*URL\s*=\s*(.+?)\s*$", line, re.I)
+                if m:
+                    return m.group(1)
+    except Exception:
+        pass
+    return ""
+
+
+
+def proc_names() -> set:
+    """取当前所有进程的 exe 名集合（小写）。用于「有没有新进程出现」的判断。"""
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FO", "CSV", "/NH"],
+            capture_output=True, text=True, timeout=8,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        names = set()
+        for line in (out.stdout or "").splitlines():
+            if line.startswith('"'):
+                names.add(line.split('","')[0].strip('"').lower())
+        return names
+    except Exception:
+        return set()
+
+
+def proc_exists(exe_name: str) -> bool:
+    """用 tasklist 检查某个 exe 是否在运行；名字为空时视为无法判断，返回 True。"""
+    name = (exe_name or "").strip()
+    if not name:
+        return True
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq " + name, "/NH"],
+            capture_output=True, text=True, timeout=6,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return name.lower() in (out.stdout or "").lower()
+    except Exception:
+        return True
+
+
+def target_exe(app: dict) -> str:
+    """从 app 记录里取用于检测的 exe 文件名。"""
+    for key in ("target", "path"):
+        v = app.get(key) or ""
+        if v.lower().endswith(".exe"):
+            return os.path.basename(v)
+    return ""
+
+
+def launch(app: dict) -> tuple[bool, str]:
+    """用「双击」语义启动：os.startfile 让 Shell 自己处理参数、工作目录、steam:// 协议"""
+    path = app.get("path") or ""
+    if not path or not os.path.exists(path):
+        return False, "快捷方式已不存在：" + path
+
+    if app.get("missing"):
+        target = app.get("target") or ""
+        return False, "目标程序已不存在：\n" + target
+
+    url = url_of_shortcut(app)
+    try:
+        if url:
+            os.startfile(url)  # noqa: S606  —— steam:// 等协议交给系统
+        else:
+            os.startfile(path)  # noqa: S606
+        log("启动: " + app.get("name", "?") + "  ->  " + (url or path))
+        return True, url or path
+    except Exception as e:
+        log("启动失败 %s:\n%s" % (app.get("name"), traceback.format_exc()))
+        return False, "启动失败：%s\n\n可以直接双击源快捷方式确认：\n%s" % (e, path)
+
+
+# ---------------------------------------------------------------- Edge
+EDGE_PATHS = [
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+]
+
+
+def find_edge() -> str:
+    for p in EDGE_PATHS:
+        if os.path.isfile(p):
+            return p
+    try:
+        import shutil
+        w = shutil.which("msedge")
+        if w:
+            return w
+    except Exception:
+        pass
+    return ""
+
+
+def open_window(port: int) -> None:
+    url = "http://127.0.0.1:%d/" % port
+    edge = find_edge()
+    if not edge:
+        log("未找到 Edge，回退默认浏览器")
+        os.startfile(url)  # noqa: S606
+        return
+    profile = os.path.join(BASE, ".edge-profile")
+    # 预置 Preferences：把登录/同步在源头关掉，比只靠命令行参数稳
+    try:
+        dflt = os.path.join(profile, "Default")
+        os.makedirs(dflt, exist_ok=True)
+        pref = os.path.join(dflt, "Preferences")
+        if not os.path.isfile(pref):
+            with open(pref, "w", encoding="utf-8") as f:
+                json.dump({
+                    "account_info": [],
+                    "signin": {"allowed": False, "allowed_on_next_startup": False},
+                    "sync": {"requested": False},
+                    "browser": {"has_seen_welcome_page": True},
+                    "edge": {"sync_promo": {"shown": True, "dismissed": True}},
+                }, f)
+        ls = os.path.join(profile, "Local State")
+        if not os.path.isfile(ls):
+            with open(ls, "w", encoding="utf-8") as f:
+                json.dump({"browser": {"enabled_labs_experiments": []},
+                           "profile": {"info_cache": {}}}, f)
+    except Exception:
+        log("预置 Edge Preferences 失败（不影响主流程）")
+    # 独立 profile 首次启动会弹「同步你的浏览数据」——把同步/身份相关的 promotion 全关掉
+    args = [
+        edge,
+        "--app=" + url,
+        "--user-data-dir=" + profile,
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-sync",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-features=Translate,MediaRouter,msEdgeSyncPromoUI,EdgeSyncPromo,"
+        "msEdgeIdentityFeature,msImplicitSignin,EdgeCollectionsPromo,msEdgeWelcomePage",
+        "--window-size={w},{h}",
+        "--window-position={x},{y}",
+    ]
+    # 居中：取屏幕 86%，上限 1760x1000，然后算左上角坐标
+    try:
+        u32 = ctypes.windll.user32
+        sw = u32.GetSystemMetrics(0)
+        sh = u32.GetSystemMetrics(1)
+        w = min(1760, int(sw * 0.86))
+        # 窗口高度按 16:9 内容区算：顶栏 92 + 图片高度(w*9/16) + 状态栏 52，
+        # 这样壁纸能完整显示不被窗口边界截断；超出屏幕时退回 86% 屏高
+        want_h = 92 + int(w * 9 / 16) + 52
+        h = min(want_h, int(sh * 0.9))
+        x = max(0, (sw - w) // 2)
+        y = max(0, (sh - h) // 2)
+    except Exception:
+        w, h, x, y = 1760, 1000, 120, 80
+    args = [a.format(w=w, h=h, x=x, y=y) if "{" in a else a for a in args]
+    log("打开窗口: " + " ".join(args))
+    proc = subprocess.Popen(args)
+    STATE["edge"] = proc
+
+    def waiter():
+        try:
+            proc.wait()
+        except Exception:
+            pass
+        log("Edge 已退出，关闭服务")
+        STATE["shutting"] = True
+        time.sleep(0.4)
+        os._exit(0)
+
+    threading.Thread(target=waiter, daemon=True).start()
+
+
+def port_free(port: int) -> bool:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def is_our_launcher(port: int) -> bool:
+    """端口被占时判断是不是已经在跑的自己"""
+    try:
+        import urllib.request
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/ping" % port, timeout=0.8) as r:
+            return b"launch-menu" in r.read(200)
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------- HTTP
+MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "LaunchMenu/1.1"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):  # 静音，别刷日志
+        pass
+
+    # --- helpers
+    def _send(self, code, body: bytes, ctype="application/json; charset=utf-8", cache="no-store, no-cache, must-revalidate"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("Pragma", "no-cache")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+    def _guard(self) -> bool:
+        """挡掉别的网页对本地端口发起的 CSRF：必须带自定义头"""
+        if self.headers.get("X-Menu-Key") == "1":
+            return True
+        self._json({"ok": False, "error": "forbidden"}, 403)
+        return False
+
+    def _serve_file(self, rel: str) -> None:
+        rel = urllib.parse.unquote(rel)
+        if rel in ("", "/"):
+            rel = "index.html"
+        rel = rel.lstrip("/").replace("\\", "/")
+        if ".." in rel.split("/"):
+            self._send(403, b"forbidden", "text/plain")
+            return
+        if rel.startswith("icons/"):
+            full = os.path.join(ICONS, os.path.basename(rel))
+            cache = "public, max-age=86400"
+        else:
+            full = os.path.join(WEB, rel)
+            cache = "no-store, no-cache, must-revalidate"
+        if not os.path.isfile(full):
+            self._send(404, b"not found", "text/plain; charset=utf-8")
+            return
+        ext = os.path.splitext(full)[1].lower()
+        with open(full, "rb") as f:
+            body = f.read()
+        self._send(200, body, MIME.get(ext, "application/octet-stream"), cache)
+
+    # --- routes
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/api/ping":
+            self._json({"app": "launch-menu", "port": STATE["port"]})
+            return
+        if path == "/api/apps":
+            maybe_reload()
+            with LCK:
+                apps = STATE["apps"]
+                meta = {"root": STATE["root"], "builtAt": STATE["builtAt"],
+                        "port": STATE["port"], "count": len(apps)}
+            # 分组：目录类（dir:xxx）按出现顺序排前面，内置类按固定顺序跟在后面
+            groups = []
+            seen = set()
+            for a in apps:
+                k = a.get("group") or "other"
+                if k in seen:
+                    continue
+                seen.add(k)
+                n = sum(1 for x in apps if x.get("group") == k)
+                if n == 0:
+                    continue
+                groups.append({"key": k, "label": label_of(k), "count": n})
+            # 内置类里没出现过的也补上（count 0 的跳过），保持顺序稳定
+            for key, label in GROUP_LABELS:
+                if key in seen:
+                    continue
+                n = sum(1 for x in apps if x.get("group") == key)
+                if n > 0:
+                    groups.append({"key": key, "label": label, "count": n})
+            self._json({"ok": True, "meta": meta, "groups": groups, "apps": apps})
+            return
+        if path == "/api/ui":
+            self._json({"ok": True, **read_ui()})
+            return
+        if path.startswith("/backgrounds/"):
+            name = os.path.basename(path[len("/backgrounds/"):])
+            fp = os.path.join(UI_BG_DIR, name)
+            if os.path.isfile(fp):
+                ext = os.path.splitext(name)[1].lower().lstrip(".")
+                mime = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+                        "webp": "image/webp", "gif": "image/gif", "bmp": "image/bmp"}.get(ext, "application/octet-stream")
+                with open(fp, "rb") as f:
+                    body = f.read()
+                self._send(200, body, mime, "no-cache")
+                return
+            self._json({"ok": False, "error": "没有这张背景"}, 404)
+            return
+        if path == "/api/icons/missing":
+            self._json({"ok": True})
+            return
+        self._serve_file(path)
+
+    def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
+        if not self._guard():
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            body = json.loads(raw.decode("utf-8") or "{}")
+        except Exception:
+            body = {}
+
+        if path == "/api/upload-bg":
+            import base64, hashlib
+            data = body.get("data") or ""
+            name = (body.get("name") or "bg.png")
+            if "," in data:
+                data = data.split(",", 1)[1]
+            try:
+                raw_bytes = base64.b64decode(data)
+            except Exception:
+                self._json({"ok": False, "error": "图片解码失败"}, 400)
+                return
+            if len(raw_bytes) > 24 * 1024 * 1024:
+                self._json({"ok": False, "error": "图片太大（上限 24MB）"}, 400)
+                return
+            ext = os.path.splitext(name)[1].lower() or ".png"
+            if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"):
+                ext = ".png"
+            h = hashlib.md5(raw_bytes).hexdigest()[:10]
+            fn = "bg-" + h + ext
+            os.makedirs(UI_BG_DIR, exist_ok=True)
+            with open(os.path.join(UI_BG_DIR, fn), "wb") as fp:
+                fp.write(raw_bytes)
+            ui = read_ui()
+            ui["bg"] = "/backgrounds/" + fn
+            write_ui(ui)
+            self._json({"ok": True, "url": ui["bg"]})
+            return
+
+        if path == "/api/set-ui":
+            ui = read_ui()
+            for k, v in body.items():
+                if k == "bg":
+                    ui[k] = v
+                else:
+                    ui[k] = v
+            write_ui(ui)
+            self._json({"ok": True, **ui})
+            return
+
+        if path == "/api/proc-status":
+            aid = body.get("id") or ""
+            with LCK:
+                app = next((a for a in STATE["apps"] if a.get("id") == aid), None)
+            exe = target_exe(app) if app else ""
+            base = STATE.get("launch_baseline")
+            running = False
+            extra = ""
+            if base is not None:
+                now = proc_names()
+                fresh = now - base
+                # 排除我们自己（python / msedge / 系统）
+                fresh -= {"python.exe", "pythonw.exe", "tasklist.exe", "conhost.exe"}
+                if fresh:
+                    running = True
+                    extra = ",".join(sorted(fresh)[:3])
+            if not running and exe:
+                running = proc_exists(exe)
+            self._json({"ok": True, "exe": exe, "running": running, "new": extra})
+            return
+
+        if path == "/api/launch":
+            aid = body.get("id") or ""
+            with LCK:
+                app = next((a for a in STATE["apps"] if a.get("id") == aid), None)
+            if not app:
+                self._json({"ok": False, "error": "没有这个条目"}, 404)
+                return
+            exe = target_exe(app)
+            before_names = proc_names()
+            ok, info = launch(app)
+            STATE["launch_baseline"] = before_names
+            STATE["launch_at"] = time.time()
+            if ok:
+                self._json({"ok": True, "info": info, "exe": exe, "already": False})
+            else:
+                self._json({"ok": False, "error": info})
+            return
+
+        if path == "/api/refresh":
+            ok, out = run_build()
+            with LCK:
+                n = len(STATE["apps"])
+            self._json({"ok": ok, "count": n, "log": out})
+            return
+
+        if path == "/api/open-folder":
+            aid = body.get("id") or ""
+            with LCK:
+                app = next((a for a in STATE["apps"] if a.get("id") == aid), None)
+            if app and app.get("path"):
+                try:
+                    subprocess.Popen(["explorer", "/select,", app["path"]])
+                    self._json({"ok": True})
+                except Exception as e:
+                    self._json({"ok": False, "error": str(e)})
+            else:
+                self._json({"ok": False, "error": "没有这个条目"}, 404)
+            return
+
+        if path == "/api/open-root":
+            try:
+                os.startfile(STATE["root"] or BASE)  # noqa: S606
+                self._json({"ok": True})
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)})
+            return
+
+        if path == "/api/quit":
+            self._json({"ok": True})
+            def bye():
+                time.sleep(0.3)
+                log("收到退出指令")
+                os._exit(0)
+            threading.Thread(target=bye, daemon=True).start()
+            return
+
+        self._json({"ok": False, "error": "unknown endpoint"}, 404)
+
+
+def main() -> None:
+    os.makedirs(DATA, exist_ok=True)
+    log("=" * 60)
+    log("启动器进程 PID=%d" % os.getpid())
+
+    if not load_apps():
+        log("没有 apps.json，先跑一次扫描…")
+        run_build()
+
+    # 端口：先找空闲口；若被本程序的另一个实例占用，直接把窗口拉起来就好
+    port = 0
+    for p in range(47823, 47863):
+        if port_free(p):
+            port = p
+            break
+        if is_our_launcher(p):
+            log("已有实例在 %d，直接开窗口" % p)
+            open_window(p)
+            return
+    if not port:
+        log("端口全被占用，放弃")
+        return
+
+    STATE["port"] = port
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    log("服务已监听 http://127.0.0.1:%d/" % port)
+
+    if os.environ.get("MENU_NO_WINDOW") == "1":
+        log("MENU_NO_WINDOW=1 · 只起服务，不开窗口")
+    else:
+        open_window(port)
+
+    # 没有 Edge 时靠这个循环保活
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        log("手动结束")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        log("致命错误:\n" + traceback.format_exc())
+        raise

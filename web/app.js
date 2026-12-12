@@ -1,0 +1,1054 @@
+const SHOWNAME_KEY = 'startmenu.showname.v1';
+const SIDE_KEY = 'startmenu.sidecollapsed.v1';
+
+'use strict';
+
+
+/* 星期字逐个的纵向微调（幼圆的字形重心不一致，固定下来别每次变） */
+const WD_NUDGE = {
+  0: -0.4,   // 日：方框字，重心略高
+  1:  0.6,   // 一：单横，往下压一点
+  2:  0.2,   // 二
+  3:  0.0,   // 三
+  4: -0.3,   // 四：方框字
+  5:  0.6,   // 五
+  6:  0.9    // 六：点横撇，重心偏上，往下带
+};
+
+/* ---------------- 星期矢量字形（圆头细线，纯黑） ---------------- */
+const WEEK_PATHS = {
+  1: '<path d="M7.6 12.4 H16.4"/>',
+  2: '<path d="M7.6 9.6 H16.4"/><path d="M7.6 15.2 H16.4"/>',
+  3: '<path d="M7.6 8.4 H16.4"/><path d="M7.6 12.2 H16.4"/><path d="M7.6 16 H16.4"/>',
+  4: '<path d="M8 8 H16 M8 8 V17 M16 8 V17 M8 17 H16 M8 12.5 H16"/>',
+  5: '<path d="M8.2 8.4 H15.6 M8.6 8.4 V12.2 M8.6 12.2 H15.4 M15.4 12.2 V16 M8.2 16 H15.8"/>',
+  6: '<path d="M12 7 V8.6"/><path d="M7.8 11.4 H16.2"/><path d="M12.1 11.4 L8.2 17"/><path d="M12.1 11.4 L15.9 16.8"/>',
+  0: '<path d="M9 8 H15 M9 8 V16 M15 8 V16 M9 16 H15 M9 12 H15"/>'
+};
+
+function weekSvg(dow) {
+  const paths = WEEK_PATHS[dow] || WEEK_PATHS[6];
+  return '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">' +
+    '<g fill="none" stroke="#1c1c1c" stroke-width="2.35" ' +
+    'stroke-linecap="round" stroke-linejoin="round">' + paths + '</g></svg>';
+}
+
+/* ================= 开始菜单 · 前端 ================= */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+const LS_KEY = 'startmenu.usage.v1';
+const NOBOOT = new URLSearchParams(location.search).has('noboot');
+
+let DATA = null;          // {meta, groups, apps}
+let ASSET_VER = '';       // 用 builtAt 当图标版本号，重建后立刻换图
+let APPS = [];            // 当前分类 + 搜索过滤后的列表
+let curGroup = 'all';
+let curIdx = 0;
+let cols = 1;
+let escArm = 0;
+let toastTimer = null;
+
+const usage = (() => {
+  try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch { return {}; }
+})();
+
+function saveUsage() {
+  try { persistSetting(LS_KEY, JSON.stringify(usage)); } catch { }
+}
+
+function score(app) {
+  const u = usage[app.id];
+  return u ? (u.n * 1000 + Math.min(u.t, 9e12) / 1e9) : 0;
+}
+
+function sortApps(list) {
+  return list.slice().sort((a, b) => {
+    const d = score(b) - score(a);
+    if (Math.abs(d) > 1e-6) return d;
+    return a.name.localeCompare(b.name, 'zh-Hans-CN');
+  });
+}
+
+/* ---------------- toast ---------------- */
+/* anchor = 触发它的卡片：给了就贴着那张卡片的顶部弹，视线不用往右下角跳 */
+function toast(msg, kind = '', ms = 2600, anchor = null) {
+  const t = $('#toast');
+  t.textContent = msg;
+  if (anchor && anchor.getBoundingClientRect) {
+    const r = anchor.getBoundingClientRect();
+    t.className = 'toast show ' + kind + ' pin';
+    t.style.left = Math.round(r.left + r.width / 2) + 'px';
+    t.style.top = Math.round(r.top - 10) + 'px';
+  } else {
+    t.className = 'toast show ' + kind;
+    t.style.left = '';
+    t.style.top = '';
+  }
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    t.className = 'toast ' + kind + (anchor ? ' pin' : '');
+  }, ms);
+}
+
+/* ---------------- 时钟 ---------------- */
+const WD = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+function tick() {
+  const d = new Date();
+  $('#clock-time').textContent =
+    [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+  $('#clock-date').textContent =
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const wd = $('#clock-wd');
+  if (wd) {
+    wd.textContent = WD[d.getDay()].slice(1);
+    wd.title = WD[d.getDay()];
+    wd.style.transform = `translateY(${WD_NUDGE[d.getDay()] || 0}px)`;
+  }
+}
+tick();
+setInterval(tick, 1000);
+
+/* ---------------- RGB 流动速度（五档） ---------------- */
+const SPEEDS = [
+  { mul: 2.2,  label: '很慢' },
+  { mul: 1.6,  label: '慢'   },
+  { mul: 1.0,  label: '标准' },
+  { mul: 0.65, label: '快'   },
+  { mul: 0.42, label: '很快' },
+];
+const SPD_KEY = 'startmenu.rgbspeed.v1';
+let spdIdx = 2;
+try {
+  const v = parseInt(localStorage.getItem(SPD_KEY), 10);
+  if (Number.isFinite(v) && v >= 0 && v < SPEEDS.length) spdIdx = v;
+} catch (e) {}
+function applySpeed() {
+  const s = SPEEDS[spdIdx];
+  document.documentElement.style.setProperty('--rgb-mul', String(s.mul));
+  const btn = $('#btn-speed');
+  if (btn) btn.textContent = 'RGB ' + s.label;
+  // 左上角 logo 的 RGB 渐变用的是 SVG SMIL，只能改它自己的 dur
+  const anim = document.querySelector('#gRGB animateTransform');
+  if (anim) anim.setAttribute('dur', (5 * s.mul).toFixed(2) + 's');
+}
+function cycleSpeed() {
+  spdIdx = (spdIdx + 1) % SPEEDS.length;
+  try { persistSetting(SPD_KEY, String(spdIdx)); } catch (e) {}
+  applySpeed();
+  toast('RGB 流动 · ' + SPEEDS[spdIdx].label, 'ok', 1200);
+}
+
+/* ---------------- 拉数据 ---------------- */
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', 'X-Menu-Key': '1', ...(opts.headers || {}) },
+  });
+  return r.json();
+}
+
+async function boot() {
+  tick();
+  try {
+    DATA = await api('/api/apps');
+  } catch (e) {
+    $('#boot').innerHTML =
+      '<div class="boot-text">连不上本地服务 —— 请用「开始菜单」快捷方式打开，而不是直接双击网页</div>';
+    return;
+  }
+  if (!DATA.ok) {
+    $('#boot').innerHTML = '<div class="boot-text">服务返回异常</div>';
+    return;
+  }
+  document.body.dataset.root = DATA.meta.root || '';
+
+  ASSET_VER = String(DATA.meta.builtAt || '').replace(/\D/g, '');
+  DATA.apps.forEach(a => { if (a.missing) a.group = a.group || 'other'; });
+  applySpeed();
+  applyFontScale();
+  applyWallSettings();
+  bindSheet();
+  applyCardLook();
+  bindCardLook();
+  bindCustomScroll();
+  bindSortOpt();
+  bindChrome();
+  applySideState();
+  bindSideToggle();
+  applyShowName();
+  bindShowName();
+  restoreUi();
+  restoreSettings().then(() => { applyCardLook(); applyWallSettings(); applyShowName(); applySideState(); });
+  renderSide();
+  selectGroup('all', true);
+  document.body.classList.add('ready');
+  if (NOBOOT) $('#boot').style.display = 'none';
+  // 调试：?demo=launch 让第一张卡片停在「进入中」，用来截图核对动画
+  if (new URLSearchParams(location.search).get('demo') === 'sheet') { setTimeout(() => openSheet(), 300); }
+  if (new URLSearchParams(location.search).get('demo') === 'toast') {
+    const n0 = $$('#grid .card')[0];
+    if (n0) n0.classList.add('done');
+  }
+  if (new URLSearchParams(location.search).get('demo') === 'launch') {
+    setTimeout(() => { const n = $$('#grid .card')[0]; if (n) n.classList.add('launching'); }, 400);
+  }
+  setTimeout(() => $('#q').blur(), 60);
+}
+
+/* ---------------- 左侧分类 ---------------- */
+function renderSide() {
+  const wrap = $('#sideItems');
+  wrap.innerHTML = '';
+  const all = { key: 'all', label: '全部', count: DATA.apps.length };
+  [all, ...DATA.groups.filter(g => g.count > 0)].forEach(g => {
+    const b = document.createElement('button');
+    b.className = 'side-item' + (g.key === curGroup ? ' on' : '');
+    b.dataset.key = g.key;
+    b.innerHTML = `<span>${g.label}</span><span class="cnt">${g.count}</span>`;
+    b.onclick = () => selectGroup(g.key);
+    wrap.appendChild(b);
+  });
+}
+
+function groupLabel(key) {
+  if (key === 'all') return '全部';
+  const g = (DATA.groups || []).find(x => x.key === key);
+  return g ? g.label : key;
+}
+
+function selectGroup(key, silent) {
+  curGroup = key;
+  document.body.dataset.group = key;
+  $$('#sideItems .side-item').forEach(b => b.classList.toggle('on', b.dataset.key === key));
+  $('#groupName').textContent = groupLabel(key);
+  curIdx = 0;
+  renderGrid();
+  focusCard(0, false);
+  if (!silent) {
+    // 切分类时把网格滚回顶部
+    $('.grid').scrollTop = 0;
+  }
+}
+
+/* ---------------- 网格 ---------------- */
+function currentList() {
+  const q = ($('#q').value || '').trim().toLowerCase();
+  let list = DATA.apps;
+  if (curGroup !== 'all') list = list.filter(a => a.group === curGroup);
+  if (q) {
+    list = list.filter(a =>
+      a.name.toLowerCase().includes(q) ||
+      (a.file || '').toLowerCase().includes(q) ||
+      (a.target || '').toLowerCase().includes(q) ||
+      (a.rel || '').toLowerCase().includes(q)
+    );
+  }
+  return sortApps(list);
+}
+
+/* 取图标主色，给卡片打一层同色氛围光（网吧菜单那种层次感） */
+const _colorCache = new Map();
+function dominantColor(img) {
+  const k = img.currentSrc || img.src;
+  if (_colorCache.has(k)) return _colorCache.get(k);
+  let out = null;
+  try {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 20;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, 20, 20);
+    const d = ctx.getImageData(0, 0, 20, 20).data;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 60) continue;
+      const l = (d[i] + d[i + 1] + d[i + 2]) / 3;
+      if (l < 22 || l > 242) continue;
+      r += d[i]; g += d[i + 1]; b += d[i + 2]; n++;
+    }
+    if (n >= 12) out = [Math.round(r / n), Math.round(g / n), Math.round(b / n)];
+  } catch (e) { /* 跨域或解码失败就当没有 */ }
+  _colorCache.set(k, out);
+  return out;
+}
+
+function renderGrid() {
+  const grid = $('#grid');
+  const tpl = $('#cardTpl');
+  APPS = currentList();
+  grid.innerHTML = '';
+  $('#empty').hidden = APPS.length > 0;
+  $('#groupMeta').textContent = `${APPS.length} 个条目`;
+
+  const frag = document.createDocumentFragment();
+  APPS = sortApps(APPS);
+  APPS.forEach((app, i) => {
+    const node = tpl.content.firstElementChild.cloneNode(true);
+    node.dataset.id = app.id;
+    node.dataset.idx = i;
+    node.title = app.path + (app.target ? '\n→ ' + app.target : '');
+    const img = $('img', node);
+    if (app.iconUrl) {
+      img.src = app.iconUrl + (ASSET_VER ? ('?v=' + ASSET_VER) : '');
+      img.onerror = () => { node.classList.add('noicon'); };
+      img.onload = () => {
+        // 只有 16/32px 的老图标，放大后会糊——给它加个发光底衬，看起来才不寒酸
+        if (img.naturalWidth && img.naturalWidth < 48) node.classList.add('small-icon');
+        if (app.wide) img.classList.add('wide');
+        const c = dominantColor(img);
+        if (c) node.style.setProperty('--cover', c.join(','));
+      };
+    } else {
+      node.classList.add('noicon');
+    }
+    $('.fallback', node).textContent = (app.name || '?').trim().charAt(0).toUpperCase();
+    $('.name', node).textContent = app.name;
+    $('.tag', node).textContent = groupLabel(app.group);
+    if (app.missing) { $('.warn', node).hidden = false; }
+
+    node.onclick = () => onCardClick(app, node, i);
+    node.oncontextmenu = (e) => {
+      e.preventDefault();
+      focusCard(i, false);
+      openFolder(app);
+    };
+    frag.appendChild(node);
+  });
+  grid.appendChild(frag);
+  applyShowName();
+  measureCols();
+  focusCard(Math.min(curIdx, APPS.length - 1), true);
+}
+
+function measureCols() {
+  const g = getComputedStyle($('#grid'));
+  const parts = (g.gridTemplateColumns || '').trim().split(/\s+/).filter(Boolean);
+  cols = Math.max(1, parts.length);
+}
+
+function focusCard(i, scroll) {
+  const cards = $$('#grid .card');
+  if (!cards.length) return;
+  i = Math.max(0, Math.min(i, cards.length - 1));
+  curIdx = i;
+  cards.forEach((c, k) => c.classList.toggle('is-active', k === i));
+  const card = cards[i];
+  if (scroll) card.scrollIntoView({ block: 'nearest' });
+  const app = APPS[i];
+  if (app) {
+    const tgt = (app.target && app.target !== app.path) ? app.target : '';
+    const hint = app.kind === 'appref' ? 'ClickOnce 部署应用（目标由清单决定）' : '未解析到启动目标';
+    const right = tgt
+      ? '<span class="sbar-arrow">→</span><b>' + escapeHtml(tgt) + '</b>'
+      : '<span class="sbar-note">' + escapeHtml(hint) + '</span>';
+    $('#selPath').innerHTML = '<b>' + escapeHtml(app.name) + '</b>' + right;
+  }
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ---------------- 启动 ---------------- */
+/* 单击 = 选中（给反馈），700ms 内再点同一张 = 启动，图标上转圈表示「进入中」 */
+const CLICK_GAP = 700;
+let lastHit = { id: null, t: 0 };
+
+function onCardClick(app, node, idx) {
+  focusCard(idx, false);
+  const now = Date.now();
+  if (lastHit.id === app.id && now - lastHit.t <= CLICK_GAP) {
+    lastHit = { id: null, t: 0 };
+    launch(app, node);
+    return;
+  }
+  lastHit = { id: app.id, t: now };
+  if (node) {
+    node.classList.remove('armed');
+    void node.offsetWidth;
+    node.classList.add('armed');
+    setTimeout(() => node.classList.remove('armed'), 420);
+  }
+}
+
+async function launch(app, node) {
+  if (node) {
+    if (node.classList.contains('launching')) return;
+    node.classList.add('launching');
+  }
+  try {
+    const r = await api('/api/launch', { method: 'POST', body: JSON.stringify({ id: app.id }) });
+    if (r.ok) {
+      const u = usage[app.id] || { n: 0, t: 0 };
+      u.n += 1; u.t = Date.now();
+      usage[app.id] = u;
+      saveUsage();
+      // 只有进程真的出现才打勾：轮询 /api/proc-status，最多等 12 秒
+      if (node) {
+        const exe = r.exe || '';
+        const already = !!r.already;
+        let tries = 0;
+        const MAX_TRIES = 50;      // 50 × 300ms ≈ 15s
+        let finished = false;
+
+        const finish = (ok) => {
+          if (finished) return;
+          finished = true;
+          node.classList.remove('launching');
+          if (ok) {
+            node.classList.add('done');
+            setTimeout(() => node.classList.remove('done'), 1300);
+          } else {
+            toast('已发起启动，但没检测到 ' + (exe || '目标进程'), 'err', 3600, node);
+          }
+        };
+
+        const tick = async () => {
+          if (finished) return;
+          tries++;
+          if (already) { finish(true); return; }   // 启动前它就在跑，直接算成功
+          if (!exe) { finish(true); return; }      // 判断不了（比如网址），按成功处理
+          try {
+            const st = await api('/api/proc-status', {
+              method: 'POST',
+              body: JSON.stringify({ id: app.id }),
+            });
+            if (st && st.running) { finish(true); return; }
+          } catch (e) {}
+          if (tries >= MAX_TRIES) { finish(false); return; }
+          setTimeout(tick, 300);
+        };
+        setTimeout(tick, 150);
+      }
+    } else {
+      toast(r.error || '启动失败', 'err', 6000, node);
+      if (node) node.classList.remove('launching');
+    }
+  } catch (e) {
+    toast('请求失败：' + e.message, 'err', 5000, node);
+    if (node) node.classList.remove('launching');
+  }
+}
+
+async function openFolder(app) {
+  try {
+    const r = await api('/api/open-folder', { method: 'POST', body: JSON.stringify({ id: app.id }) });
+    if (!r.ok) toast(r.error || '打不开', 'err');
+    else toast('已在资源管理器中定位', 'ok', 1500);
+  } catch (e) {
+    toast('请求失败', 'err');
+  }
+}
+
+/* ---------------- 顶栏按钮 ---------------- */
+
+async function refreshApps() {
+  const b = $('#btn-refresh');
+  if (b) { b.disabled = true; b.textContent = '扫描中'; }
+  try {
+    const r = await api('/api/refresh', { method: 'POST', body: '{}' });
+    if (r.ok) {
+      DATA = await api('/api/apps');
+      renderSide();
+      selectGroup(curGroup === 'all' ? 'all' : curGroup, true);
+      toast(`已重新扫描 · ${r.count} 个条目`, 'ok', 2200);
+    } else {
+      toast('扫描失败：\n' + (r.log || ''), 'err', 7000);
+    }
+  } catch (e) {
+    toast('扫描请求失败', 'err');
+  } finally {
+    if (b) { b.disabled = false; b.textContent = '刷新'; }
+  }
+}
+
+async function openRootFolder() {
+  try { await api('/api/open-root', { method: 'POST', body: '{}' }); } catch { }
+}
+
+$('#btn-quit').onclick = quit;
+
+async function quit() {
+  try { await api('/api/quit', { method: 'POST', body: '{}' }); } catch { }
+  window.close();
+  setTimeout(() => { document.body.style.opacity = 0; }, 200);
+}
+
+/* ---------------- 键盘 ---------------- */
+document.addEventListener('keydown', (e) => {
+  const inSearch = document.activeElement === $('#q');
+
+  if (e.key === 'F11') { e.preventDefault(); toggleFull(); return; }
+
+  if (e.key === '/' && !inSearch) { e.preventDefault(); $('#q').focus(); return; }
+
+  if (e.key === 'Escape') {
+    if (inSearch || $('#q').value) {
+      $('#q').value = ''; $('#q').blur(); renderGrid(); return;
+    }
+    const now = Date.now();
+    if (now - escArm < 2200) { quit(); return; }
+    escArm = now;
+    toast('再按一次 Esc 退出开始菜单', '', 2000);
+    return;
+  }
+
+  if (inSearch) {
+    if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); $('#q').blur(); }
+    return;
+  }
+
+  switch (e.key) {
+    case 'ArrowRight':
+      e.preventDefault();
+      if (curIdx % cols === cols - 1) focusCard(curIdx + 1); // 换行
+      else focusCard(Math.min(curIdx + 1, APPS.length - 1));
+      break;
+    case 'ArrowLeft':
+      e.preventDefault();
+      if (curIdx % cols === 0) focusCard(curIdx - 1);
+      else focusCard(curIdx - 1);
+      break;
+    case 'ArrowDown':
+      e.preventDefault(); focusCard(curIdx + cols); break;
+    case 'ArrowUp':
+      e.preventDefault(); focusCard(curIdx - cols); break;
+    case 'Enter':
+      e.preventDefault();
+      if (APPS[curIdx]) launch(APPS[curIdx], $$('#grid .card')[curIdx]);
+      break;
+    case 'Tab':
+      e.preventDefault();
+      cycleGroup(e.shiftKey ? -1 : 1);
+      break;
+    case 'PageDown':
+      e.preventDefault(); focusCard(curIdx + cols * 3); break;
+    case 'PageUp':
+      e.preventDefault(); focusCard(curIdx - cols * 3); break;
+    case 'Home':
+      e.preventDefault(); focusCard(0); break;
+    case 'End':
+      e.preventDefault(); focusCard(APPS.length - 1); break;
+  }
+});
+
+function cycleGroup(dir) {
+  const keys = ['all', ...DATA.groups.map(g => g.key)];
+  let i = keys.indexOf(curGroup);
+  i = (i + dir + keys.length) % keys.length;
+  selectGroup(keys[i]);
+}
+
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => { });
+}
+
+/* ---------------- 搜索 / 滚轮 ---------------- */
+$('#q').addEventListener('input', () => { curIdx = 0; renderGrid(); });
+
+$('.side').addEventListener('wheel', (e) => {
+  e.preventDefault();
+  cycleGroup(e.deltaY > 0 ? 1 : -1);
+}, { passive: false });
+
+window.addEventListener('resize', () => {
+  measureCols();
+  focusCard(curIdx, false);
+});
+
+/* 背景光斑元素 */
+(function addAurora() {
+  const d = document.createElement('div');
+  d.className = 'aurora';
+  document.body.appendChild(d);
+})();
+
+boot();
+
+/* ---------------- 设置面板（背景 / RGB 速度 / 字号） ---------------- */
+const FS_KEY = 'startmenu.fs.v1';
+const UI_KEY = { veil: 'startmenu.veil.v1', blur: 'startmenu.blur.v1' };
+
+function openSheet() {
+  $('#sheet-mask').hidden = false;
+  syncSheet();
+}
+function closeSheet() { $('#sheet-mask').hidden = true; }
+
+
+/* 按图片真实比例设置 #wall 高度：宽度撑满，高度=宽度×比例，不裁不拉伸 */
+function fitWallHeight(url) {
+  const w = document.getElementById('wall');
+  if (!w) return;
+  if (!url) { w.style.height = ''; return; }
+  const img = new Image();
+  img.onload = () => {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    const ratio = img.naturalHeight / img.naturalWidth;
+    const width = window.innerWidth;
+    w.style.height = '';   // 高度交给 CSS（严格限制在内容区）
+  };
+  img.src = url;
+}
+window.addEventListener('resize', () => {
+  const w = document.getElementById('wall');
+  if (w && w.style.backgroundImage) {
+    const m = /url\("?(.*?)"?\)/.exec(w.style.backgroundImage);
+    if (m) fitWallHeight(m[1]);
+  }
+});
+
+function setWall(url) {
+  const w = $('#wall');
+  const th = $('#bg-thumb');
+  if (url) {
+    w.style.backgroundImage = `url("${url}")`;
+    th.style.backgroundImage = `url("${url}")`;
+    if (typeof markPreset === 'function') markPreset(url);
+    th.textContent = '';
+  } else {
+    w.style.backgroundImage = '';
+    th.style.backgroundImage = '';
+    th.textContent = '默认深色';
+  }
+  fitWallHeight(url);
+}
+
+function applyWallSettings() {
+  const veil = parseFloat(localStorage.getItem(UI_KEY.veil) || '55');
+  const blur = parseFloat(localStorage.getItem(UI_KEY.blur) || '0');
+  const v = $('#bg-dim'), b = $('#bg-blur');
+  if (v) v.value = String(veil);
+  const dv = $('#bg-dim-v'); if (dv) dv.value = String(veil);
+  if (b) b.value = String(blur);
+  const bv = $('#bg-blur-v'); if (bv) bv.value = String(blur);
+  document.documentElement.style.setProperty('--bg-veil', String((100 - veil) / 100));
+  document.documentElement.style.setProperty('--bg-blur', blur + 'px');
+}
+
+function applyFontScale() {
+  let fs = parseFloat(localStorage.getItem(FS_KEY) || '1');
+  if (!Number.isFinite(fs)) fs = 1;
+  document.documentElement.style.zoom = String(fs);
+  document.querySelectorAll('#seg-fs button').forEach(b => {
+    b.classList.toggle('on', Math.abs(parseFloat(b.dataset.fs) - fs) < 0.001);
+  });
+}
+
+function syncSheet() {
+  // 速度段控
+  const seg = $('#seg-speed');
+  if (seg && !seg.dataset.built) {
+    seg.innerHTML = SPEEDS.map((s, i) =>
+      `<button type="button" data-spd="${i}">${s.label}</button>`).join('');
+    seg.dataset.built = '1';
+  }
+  document.querySelectorAll('#seg-speed button').forEach(b => {
+    b.classList.toggle('on', parseInt(b.dataset.spd, 10) === spdIdx);
+  });
+  applyFontScale();
+  applyWallSettings();
+}
+
+async function uploadBg(file) {
+  if (!file) return;
+  if (file.size > 24 * 1024 * 1024) { toast('图片太大（上限 24MB）', 'bad', 2600); return; }
+  toast('正在导入背景…', 'ok', 1500);
+  const b64 = await new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result);
+    fr.onerror = rej;
+    fr.readAsDataURL(file);
+  });
+  try {
+    const r = await fetch('/api/upload-bg', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Menu-Key': '1' },
+      body: JSON.stringify({ name: file.name, data: b64 }),
+    });
+    const d = await r.json();
+    if (d.ok) { setWall(d.url); toast('背景已导入', 'ok', 1600); }
+    else toast(d.error || '导入失败', 'bad', 2600);
+  } catch (e) {
+    toast('导入失败：' + e.message, 'bad', 2600);
+  }
+}
+
+function bindSheet() {
+  $('#btn-set').onclick = openSheet;
+  $('#sheet-close').onclick = closeSheet;
+  $('#sheet-mask').addEventListener('click', e => { if (e.target.id === 'sheet-mask') closeSheet(); });
+
+  const presets = $('#presets');
+  if (presets && !presets.dataset.bound) {
+    presets.dataset.bound = '1';
+    presets.addEventListener('click', async e => {
+      const b = e.target.closest('button[data-bg]');
+      if (!b) return;
+      const url = b.dataset.bg;
+      setWall(url);
+      markPreset(url);
+      try {
+        await fetch('/api/set-ui', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Menu-Key': '1' },
+          body: JSON.stringify({ bg: url }),
+        });
+      } catch (err) {}
+      toast('背景已切换', 'ok', 1200);
+    });
+  }
+
+  $('#bg-pick').onclick = () => $('#bg-file').click();
+  $('#bg-file').onchange = e => { uploadBg(e.target.files && e.target.files[0]); e.target.value = ''; };
+  $('#bg-clear').onclick = async () => {
+    setWall('');
+    try {
+      await fetch('/api/set-ui', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Menu-Key': '1' },
+        body: JSON.stringify({ bg: '' }),
+      });
+    } catch (e) {}
+    toast('已恢复默认背景', 'ok', 1400);
+  };
+
+  bindRange('bg-dim', 'bg-dim-v', 0, 100, v => {
+    persistSetting(UI_KEY.veil, String(v));
+    document.documentElement.style.setProperty('--bg-veil', String((100 - v) / 100));
+  });
+  bindRange('bg-blur', 'bg-blur-v', 0, 24, v => {
+    persistSetting(UI_KEY.blur, String(v));
+    document.documentElement.style.setProperty('--bg-blur', v + 'px');
+  });
+
+  $('#seg-speed').addEventListener('click', e => {
+    const b = e.target.closest('button[data-spd]');
+    if (!b) return;
+    spdIdx = parseInt(b.dataset.spd, 10);
+    try { persistSetting(SPD_KEY, String(spdIdx)); } catch (err) {}
+    applySpeed();
+    syncSheet();
+  });
+
+  $('#seg-fs').addEventListener('click', e => {
+    const b = e.target.closest('button[data-fs]');
+    if (!b) return;
+    persistSetting(FS_KEY, b.dataset.fs);
+    applyFontScale();
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('#sheet-mask').hidden) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeSheet();
+    }
+  }, true);
+}
+
+async function restoreUi() {
+  try {
+    const r = await fetch('/api/ui');
+    const d = await r.json();
+    if (d && d.bg) setWall(d.bg);
+  } catch (e) {}
+}
+
+
+
+/* 设置同时写后端 ui.json，避免 Edge 被强杀时 localStorage 没落盘 */
+const _persistTimers = Object.create(null);
+function persistSetting(key, value) {
+  try { window.localStorage.setItem(key, String(value)); } catch (e) {}
+  clearTimeout(_persistTimers[key]);
+  _persistTimers[key] = setTimeout(() => {
+    fetch('/api/set-ui', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Menu-Key': '1' },
+      body: JSON.stringify({ [key]: value }),
+    }).catch(() => {});
+  }, 350);
+}
+
+/* 启动时用后端的值补齐 localStorage（localStorage 优先） */
+async function restoreSettings() {
+  try {
+    const r = await fetch('/api/ui');
+    const d = await r.json();
+    const map = {
+      'startmenu.veil.v1': d['startmenu.veil.v1'],
+      'startmenu.blur.v1': d['startmenu.blur.v1'],
+      'startmenu.cardalpha.v1': d['startmenu.cardalpha.v1'],
+      'startmenu.cardblur.v1': d['startmenu.cardblur.v1'],
+      'startmenu.cardradius.v1': d['startmenu.cardradius.v1'],
+      'startmenu.cardscale.v1': d['startmenu.cardscale.v1'],
+      'startmenu.showname.v1': d['startmenu.showname.v1'],
+      'startmenu.sidecollapsed.v1': d['startmenu.sidecollapsed.v1'],
+    };
+    let touched = false;
+    for (const [k, v] of Object.entries(map)) {
+      if (v !== undefined && v !== null && localStorage.getItem(k) === null) {
+        persistSetting(k, String(v));
+        touched = true;
+      }
+    }
+    return touched;
+  } catch (e) { return false; }
+}
+
+/* 滑杆 + 数值输入 双向绑定（回车或失焦生效） */
+function bindRange(sliderId, numId, min, max, apply) {
+  const sl = $('#' + sliderId);
+  const nb = $('#' + numId);
+  const set = (raw) => {
+    let v = parseFloat(raw);
+    if (!Number.isFinite(v)) v = min;
+    v = Math.max(min, Math.min(max, Math.round(v)));
+    apply(v);
+    if (sl) sl.value = String(v);
+    if (nb) nb.value = String(v);
+  };
+  if (sl) sl.oninput = e => set(e.target.value);
+  if (nb) {
+    const commit = () => set(nb.value);
+    nb.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); commit(); nb.blur(); }
+    });
+    nb.addEventListener('blur', commit);
+  }
+  return set;
+}
+
+/* ---------------- 卡片背景：透明度 / 毛玻璃 ---------------- */
+const CARD_RADIUS_KEY = 'startmenu.cardradius.v1';
+const CARD_SCALE_KEY = 'startmenu.cardscale.v1';
+const CARD_KEY = { alpha: 'startmenu.cardalpha.v1', blur: 'startmenu.cardblur.v1' };
+
+function applyCardLook() {
+  const alpha = parseFloat(localStorage.getItem(CARD_KEY.alpha) || '6');   // 0=实心 100=全透
+  const blur = parseFloat(localStorage.getItem(CARD_KEY.blur) || '0');
+  document.documentElement.style.setProperty('--card-a', String((100 - alpha) / 100));
+  document.documentElement.style.setProperty('--card-blur', blur + 'px');
+  const cs = parseFloat(localStorage.getItem(CARD_SCALE_KEY) || '100');
+  document.documentElement.style.setProperty('--card-scale', String(cs / 100));
+  const csEl = $('#card-scale'), csNum = $('#card-scale-v');
+  if (csEl) csEl.value = String(cs);
+  if (csNum) csNum.value = String(cs);
+  const rr = parseFloat(localStorage.getItem(CARD_RADIUS_KEY) || '14');
+  document.documentElement.style.setProperty('--card-radius', rr + 'px');
+  const rEl0 = $('#card-radius');
+  if (rEl0) rEl0.value = String(rr);
+  const numEl0 = $('#card-radius-v');
+  if (numEl0) numEl0.value = String(rr);
+  const a = $('#card-alpha'), b = $('#card-blur');
+  if (a) a.value = String(alpha);
+  const av = $('#card-alpha-v'); if (av) av.value = String(alpha);
+  if (b) b.value = String(blur);
+  const bv = $('#card-blur-v'); if (bv) bv.value = String(blur);
+}
+
+function bindCardLook() {
+  bindRange('card-alpha', 'card-alpha-v', 0, 100, v => {
+    persistSetting(CARD_KEY.alpha, String(v));
+    document.documentElement.style.setProperty('--card-a', String((100 - v) / 100));
+  });
+  bindRange('card-scale', 'card-scale-v', 80, 150, v => {
+    persistSetting(CARD_SCALE_KEY, String(v));
+    document.documentElement.style.setProperty('--card-scale', String(v / 100));
+  });
+  bindRange('card-blur', 'card-blur-v', 0, 20, v => {
+    persistSetting(CARD_KEY.blur, String(v));
+    document.documentElement.style.setProperty('--card-blur', v + 'px');
+  });
+  const radEl = $('#card-radius');
+  const radNum = $('#card-radius-v');
+  const applyRadius = (v) => {
+    v = Math.max(0, Math.min(80, Math.round(v || 0)));
+    persistSetting(CARD_RADIUS_KEY, String(v));
+    document.documentElement.style.setProperty('--card-radius', v + 'px');
+    if (radEl) radEl.value = String(v);
+    if (radNum) radNum.value = String(v);
+  };
+  if (radEl) radEl.oninput = e => applyRadius(parseFloat(e.target.value));
+  if (radNum) {
+    const commit = () => applyRadius(parseFloat(radNum.value));
+    radNum.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); commit(); radNum.blur(); } });
+    radNum.addEventListener('blur', commit);
+  }
+}
+/* ---------------- 自绘滚动条 ---------------- */
+function bindCustomScroll() {
+  const el = $('#grid');
+  const bar = $('.sbar');
+  const thumb = $('.sbar-thumb');
+  if (!el || !bar || !thumb) return;
+
+  function sync() {
+    const trackH = bar.clientHeight;
+    const ratio = el.clientHeight / el.scrollHeight;
+    if (ratio >= 0.999) { bar.style.display = 'none'; return; }
+    bar.style.display = 'block';
+    const th = Math.max(34, Math.round(trackH * ratio));
+    thumb.style.height = th + 'px';
+    const max = trackH - th;
+    const p = el.scrollHeight - el.clientHeight;
+    const y = p > 0 ? (el.scrollTop / p) * max : 0;
+    thumb.style.transform = `translateY(${y}px)`;
+  }
+
+  el.addEventListener('scroll', sync, { passive: true });
+  window.addEventListener('resize', sync);
+  if (window.ResizeObserver) new ResizeObserver(sync).observe(el);
+  sync();
+  // 卡片、图标、字体都是异步落位的，头几百毫秒内 scrollHeight 会变，多算几次
+  [80, 260, 700, 1500].forEach(t => setTimeout(sync, t));
+  Array.from(document.querySelectorAll('#grid img')).forEach(img => img.addEventListener('load', sync, { once: true }));
+
+  // 拖动
+  let dragging = false, startY = 0, startTop = 0;
+  thumb.addEventListener('mousedown', e => {
+    e.preventDefault();
+    dragging = true;
+    startY = e.clientY;
+    startTop = el.scrollTop;
+    bar.classList.add('dragging');
+    document.body.style.userSelect = 'none';
+  });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const trackH = bar.clientHeight;
+    const th = thumb.offsetHeight;
+    const max = trackH - th;
+    if (max <= 0) return;
+    const p = el.scrollHeight - el.clientHeight;
+    el.scrollTop = startTop + ((e.clientY - startY) / max) * p;
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    bar.classList.remove('dragging');
+    document.body.style.userSelect = '';
+  });
+  // 点击轨道翻页
+  bar.addEventListener('click', e => {
+    if (e.target === thumb) return;
+    const r = bar.getBoundingClientRect();
+    el.scrollTop += (e.clientY - r.top > thumb.offsetTop + thumb.offsetHeight / 2) ? el.clientHeight * 0.9 : -el.clientHeight * 0.9;
+  });
+}
+/* ---------------- 排序：拼音首字母 + 常用优先 ---------------- */
+const FAV_KEY = 'startmenu.favfirst.v1';
+const zhCollator = new Intl.Collator('zh-Hans-CN-u-co-pinyin', {
+  numeric: true, sensitivity: 'base', usage: 'sort',
+});
+
+function favFirstOn() {
+  try {
+    const v = localStorage.getItem(FAV_KEY);
+    return v === '1';   // 默认关闭：默认就是名称序
+  } catch (e) { return true; }
+}
+
+function sortApps(list) {
+  const fav = favFirstOn();
+  const arr = list.slice();
+  arr.sort((a, b) => {
+    if (fav) {
+      const na = (usage[a.id] && usage[a.id].n) || 0;
+      const nb = (usage[b.id] && usage[b.id].n) || 0;
+      if (na !== nb) return nb - na;          // 用得多的优先
+      const ta = (usage[a.id] && usage[a.id].t) || 0;
+      const tb = (usage[b.id] && usage[b.id].t) || 0;
+      if (ta !== tb) return tb - ta;          // 次数相同看最近使用
+    }
+    const c = zhCollator.compare(a.name || '', b.name || '');
+    if (c !== 0) return c;
+    return zhCollator.compare(a.rel || '', b.rel || '');
+  });
+  return arr;
+}
+function bindSortOpt() {
+  const cb = $('#opt-fav');
+  if (!cb) return;
+  cb.checked = favFirstOn();
+  cb.onchange = e => {
+    try { persistSetting(FAV_KEY, e.target.checked ? '1' : '0'); } catch (err) {}
+    const cur = curGroup;
+    selectGroup(cur, true);
+    toast('排序 · ' + (e.target.checked ? '常用优先' : '按名称首字母'), 'ok', 1400);
+  };
+}
+
+/* 顶栏窗口钮 + 设置里的操作项 */
+function bindChrome() {
+  const setBtn = $('#btn-set'); if (setBtn) setBtn.onclick = openSheet;
+  const maxBtn = $('#btn-max');
+  if (maxBtn) maxBtn.onclick = async () => {
+    try {
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch (e) { toast('当前环境不支持全屏切换', 'err', 2000); }
+  };
+  const quitBtn = $('#btn-quit');
+  if (quitBtn) quitBtn.onclick = quit;
+  const opRefresh = $('#op-refresh');
+  if (opRefresh) opRefresh.onclick = async () => { await refreshApps(); };
+  const opFolder = $('#op-folder');
+  if (opFolder) opFolder.onclick = async () => { await openRootFolder(); };
+  const opQuit = $('#op-quit');
+  if (opQuit) opQuit.onclick = quit;
+}
+function markPreset(url) {
+  document.querySelectorAll('#presets button[data-bg]').forEach(b => {
+    b.classList.toggle('on', !!url && b.dataset.bg === url);
+  });
+}
+
+
+/* 侧栏收起 / 展开 */
+
+function applySideState() {
+  const side = $('#side');
+  if (!side) return;
+  const collapsed = localStorage.getItem(SIDE_KEY) === '1';
+  side.classList.toggle('collapsed', collapsed);
+  const btn = $('#side-toggle');
+  if (btn) btn.title = collapsed ? '展开侧栏' : '收起侧栏';
+}
+function bindSideToggle() {
+  const btn = $('#side-toggle');
+  if (!btn) return;
+  btn.onclick = () => {
+    const side = $('#side');
+    const next = !side.classList.contains('collapsed');
+    side.classList.toggle('collapsed', next);
+    persistSetting(SIDE_KEY, next ? '1' : '0');
+    btn.title = next ? '展开侧栏' : '收起侧栏';
+    // 宽度变化后卡片区的滚动条要重算
+    setTimeout(() => {
+      const ev = new Event('resize');
+      window.dispatchEvent(ev);
+    }, 240);
+  };
+}
+
+/* 是否显示卡片名称 */
+function applyShowName() {
+  const on = localStorage.getItem(SHOWNAME_KEY) !== '0';
+  const g = document.getElementById('grid');
+  if (g) g.classList.toggle('hide-name', !on);
+  const cb = document.getElementById('opt-name');
+  if (cb) cb.checked = on;
+  // 卡片本体也打标记，供 CSS 的 .card.noname 用
+  document.querySelectorAll('#grid .card').forEach(c => c.classList.toggle('noname', !on));
+}
+function bindShowName() {
+  const cb = $('#opt-name');
+  if (!cb) return;
+  cb.onchange = e => {
+    persistSetting(SHOWNAME_KEY, e.target.checked ? '1' : '0');
+    applyShowName();
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 220);
+  };
+}

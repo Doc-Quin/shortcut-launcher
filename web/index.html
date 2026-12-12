@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script>
+window.addEventListener("unhandledrejection", function (e) {
+  var b = document.getElementById("boot");
+  if (!b) return;
+  b.style.display = "grid";
+  var d = document.createElement("div");
+  d.style.cssText = "color:#ff7b8a;font-size:13px;max-width:80vw;white-space:pre-wrap;font-family:Consolas,monospace";
+  var r = e.reason;
+  d.textContent = "PROMISE REJECT: " + (r && (r.stack || r.message) || r);
+  b.innerHTML = "";
+  b.appendChild(d);
+});
+</script>
+<script>
+window.onerror = function (m, src, line) {
+  var b = document.getElementById("boot");
+  if (b) {
+    b.style.display = "grid";
+    var d = document.createElement("div");
+    d.style.cssText = "color:#ff7b8a;font-size:13px;max-width:80vw;white-space:pre-wrap;font-family:Consolas,monospace";
+    d.textContent = "JS ERROR: " + m + "  @line " + line;
+    b.innerHTML = "";
+    b.appendChild(d);
+  }
+  return false;
+};
+</script>
+<meta charset="utf-8">
+<title>启动菜单</title>
+<link rel="icon" type="image/png" sizes="256x256" href="/icon.png?v=4ec2fc1e">
+<link rel="shortcut icon" href="/icon.png?v=4ec2fc1e">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-group="all">
+
+<div id="boot">
+  <div class="boot-ring"></div>
+  <div class="boot-text">正在载入启动菜单…</div>
+</div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">
+      <svg viewBox="2.2 1.4 35.6 33.4" aria-hidden="true">
+        <defs>
+          <linearGradient id="gRGB" x1="0" y1="0" x2="1" y2="1">
+            <animateTransform attributeName="gradientTransform" type="rotate"
+              from="0 0.5 0.5" to="360 0.5 0.5" dur="5s" repeatCount="indefinite"/>
+            <stop offset="0" stop-color="#ff2d55"/><stop offset="0.14" stop-color="#ff8a00"/>
+            <stop offset="0.28" stop-color="#ffe600"/><stop offset="0.42" stop-color="#37ff6b"/>
+            <stop offset="0.56" stop-color="#00e5ff"/><stop offset="0.7" stop-color="#4d7cff"/>
+            <stop offset="0.85" stop-color="#b14dff"/><stop offset="1" stop-color="#ff2d55"/>
+          </linearGradient>
+          <linearGradient id="gBoard" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#1a2740"/><stop offset="1" stop-color="#06090f"/>
+          </linearGradient>
+          <linearGradient id="gShell" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#33465f"/><stop offset="1" stop-color="#101827"/>
+          </linearGradient>
+          <linearGradient id="gScr" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#0b1220"/><stop offset="1" stop-color="#182535"/>
+          </linearGradient>
+          <linearGradient id="gFoot" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#2c3c56"/><stop offset="1" stop-color="#0d1420"/>
+          </linearGradient>
+        </defs>
+        <!-- 底色已去掉：只留屏幕框与手柄 -->
+        <rect x="1.6" y="1.6" width="36.8" height="36.8" rx="8.2" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="0.4"/>
+        <rect x="3" y="2" width="34" height="27" rx="3.2" fill="url(#gShell)"/>
+        <rect x="3" y="2" width="34" height="27" rx="3.2" fill="none" stroke="url(#gRGB)" stroke-width="1.2" stroke-opacity="0.22"/>
+        <rect x="3" y="2" width="34" height="27" rx="3.2" fill="none" stroke="url(#gRGB)" stroke-width="0.5"/>
+        <rect x="4.6" y="3.6" width="30.8" height="23.8" rx="1.9" fill="url(#gScr)"/>
+        <g transform="translate(20 15.5) scale(0.96 1.0) translate(-20 -15.5)" fill="url(#gRGB)">
+          <path d="M 13.09 21.63 C 10.27 21.42 8.84 19.74 8.99 18.01 C 9.81 16.52 11.55 13.42 12.70 11.62 C 12.88 11.09 13.34 10.69 14.42 10.69 L 15.34 10.69 C 16.21 10.69 16.42 11.54 17.34 11.54 L 22.66 11.54 C 23.58 11.54 23.79 10.69 24.66 10.69 L 25.58 10.69 C 26.66 10.69 27.12 11.09 27.30 11.62 C 28.45 13.42 30.19 16.52 31.01 18.01 C 31.16 19.74 29.73 21.42 26.91 21.63 C 25.27 21.83 24.20 20.93 23.12 20.14 C 22.00 19.37 20.82 19.20 20.00 19.45 C 19.18 19.20 18.00 19.37 16.88 20.14 C 15.80 20.93 14.73 21.83 13.09 21.63 Z"/>
+        </g>
+        <path d="M 13.09 21.63 C 10.27 21.42 8.84 19.74 8.99 18.01 C 9.81 16.52 11.55 13.42 12.70 11.62 C 12.88 11.09 13.34 10.69 14.42 10.69 L 15.34 10.69 C 16.21 10.69 16.42 11.54 17.34 11.54 L 22.66 11.54 C 23.58 11.54 23.79 10.69 24.66 10.69 L 25.58 10.69 C 26.66 10.69 27.12 11.09 27.30 11.62 C 28.45 13.42 30.19 16.52 31.01 18.01 C 31.16 19.74 29.73 21.42 26.91 21.63 C 25.27 21.83 24.20 20.93 23.12 20.14 C 22.00 19.37 20.82 19.20 20.00 19.45 C 19.18 19.20 18.00 19.37 16.88 20.14 C 15.80 20.93 14.73 21.83 13.09 21.63 Z" fill="#fafdff"/>
+        <circle cx="14.88" cy="16.40" r="1.88" fill="#101a28"/>
+        <circle cx="14.88" cy="16.40" r="0.79" fill="#fafdff"/>
+        <g fill="#101a28">
+          <circle cx="25.12" cy="15.20" r="0.62"/>
+          <circle cx="25.12" cy="17.60" r="0.62"/>
+          <circle cx="23.92" cy="16.40" r="0.62"/>
+          <circle cx="26.32" cy="16.40" r="0.62"/>
+        </g>        <rect x="18.8" y="29" width="2.4" height="3.2" rx="0.4" fill="url(#gFoot)"/>
+        <rect x="11.4" y="32.1" width="17.2" height="1.5" rx="0.75" fill="url(#gFoot)"/>
+        <rect x="11.4" y="32.1" width="17.2" height="1.5" rx="0.75" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="0.3"/>
+        <rect x="11.4" y="32.85" width="17.2" height="0.4" rx="0.2" fill="url(#gRGB)"/>
+      </svg>
+    </div>
+    <div class="titles">
+      <h1>启动菜单</h1>
+      <div class="sub">LAUNCHER <i>v1.1</i></div>
+    </div>
+  </div>
+
+  <div class="searchbox">
+    <svg class="mag" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 1 1-4.6 13.4l-3.2 3.2a1 1 0 1 1-1.4-1.4l3.2-3.2A7.5 7.5 0 0 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/></svg>
+    <input id="q" type="text" placeholder="搜索程序…（按 / 聚焦，Esc 清空）" autocomplete="off" spellcheck="false">
+    <span class="hintkey">/</span>
+  </div>
+
+  <div class="clock">
+    <div class="clock-row">
+      <span id="clock-time">--:--</span>
+      <span id="clock-wd" class="wd-badge">-</span>
+    </div>
+    <div id="clock-date">----</div>
+  </div>
+
+  <div class="topright">
+    <button class="wbtn" id="btn-set" title="设置">⚙</button>
+    <button class="wbtn" id="btn-max" title="最大化 / 还原">⛶</button>
+    <button class="wbtn close" id="btn-quit" title="关闭">✕</button>
+  </div>
+</header>
+
+<div class="neonline"></div>
+
+<div class="body">
+
+  <nav class="side" id="side">
+    <div class="side-head">
+      <button class="side-toggle" id="side-toggle" title="收起 / 展开侧栏"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g stroke="currentColor" stroke-width="2.1" stroke-linecap="round" fill="none"><path d="M3.5 4.2h17"/><path d="M3.5 9.4h8.2"/><path d="M3.5 14.6h8.2"/><path d="M3.5 19.8h17"/></g><path d="M20.8 12.4l-5.2-3.6v7.2z" fill="currentColor"/></svg></button>
+    </div>
+    <div class="side-items" id="sideItems"></div>
+    <div class="side-foot">
+      <div><kbd>F11</kbd> 全屏</div>
+      <div><kbd>Tab</kbd> 换分类</div>
+    </div>
+  </nav>
+
+  <main class="stage">
+    <div class="stage-head">
+      <div class="group-name" id="groupName">全部</div>
+      <div class="group-meta" id="groupMeta"></div>
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="empty" id="empty" hidden>
+      <div class="empty-ico">∅</div>
+      <div>没有匹配的程序</div>
+    </div>
+  <div class="sbar" aria-hidden="true"><div class="sbar-thumb"></div></div>
+</main>
+
+</div>
+
+<footer class="statusbar">
+  <div class="sel" id="selPath">选择一个程序</div>
+  <div class="keys">
+    <span><kbd>↑↓←→</kbd> 选择</span>
+    <span><kbd>Enter</kbd> 启动</span>
+    <span><kbd>右键</kbd> 定位文件</span>
+    <span><kbd>Esc</kbd> 退出</span>
+  </div>
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<template id="cardTpl">
+  <button class="card" type="button">
+    <span class="card-sweep"></span>
+    <span class="ring" aria-hidden="true"></span>
+      <span class="glass" aria-hidden="true"></span>
+      <span class="spin-ring" aria-hidden="true"><i class="spin-ring-i"><svg viewBox="0 0 50 50"><circle cx="25" cy="25" r="20" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="5"/><circle cx="25" cy="25" r="20" fill="none" stroke="#4ae0ff" stroke-width="5" stroke-linecap="round" stroke-dasharray="94 126" transform="rotate(-90 25 25)"/></svg></i></span>
+      <span class="done-flag" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.6l4.6 4.6L19 7.4" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    <span class="ico"><img alt="" decoding="async"><i class="spin" aria-hidden="true"></i></span>
+    <span class="fallback">?</span>
+    <span class="name"></span>
+    <span class="tag"></span>
+    <span class="warn" hidden>目标缺失</span>
+  </button>
+</template>
+
+<script src="/app.js"></script>
+
+<div id="wall" aria-hidden="true"></div>
+
+<svg width="0" height="0" style="position:absolute;left:-9999px" aria-hidden="true"><defs>
+  <linearGradient id="spinGrad" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#ff2d55"/><stop offset="0.33" stop-color="#ffe600"/>
+    <stop offset="0.66" stop-color="#00e5ff"/><stop offset="1" stop-color="#b14dff"/>
+  </linearGradient>
+</defs></svg>
+<div class="sheet-mask" id="sheet-mask" hidden>
+  <aside class="sheet" id="sheet" role="dialog" aria-label="设置">
+    <header class="sheet-head">
+      <h2>设置</h2>
+      <button class="sheet-x" id="sheet-close" title="关闭">✕</button>
+    </header>
+    <div class="sheet-body">
+
+      <section class="sblock">
+        <div class="sbtitle">背景图片</div>
+        <div class="bg-row">
+          <div class="bg-thumb" id="bg-thumb"><span>默认深色</span></div>
+          <div class="bg-actions">
+            <button class="sbtn" id="bg-pick">选择图片…</button>
+            <button class="sbtn ghost" id="bg-clear">恢复默认</button>
+            <input type="file" id="bg-file" accept="image/*" hidden>
+            <div class="bghint">支持 png / jpg / webp，建议 2560×1440<br>透明度 100% = 图片原样；越低，背景色遮得越浓</div>
+        <div class="presets" id="presets">
+          <button type="button" data-bg="/presets/bg-dark-style.jpg" style="background-image:url(/presets/bg-dark-style.jpg)" title="深色风格 · 电竞霓虹"></button>
+          <button type="button" data-bg="/presets/bg-light-style.jpg" style="background-image:url(/presets/bg-light-style.jpg)" title="浅色风格 · 森林湖泊"></button>
+          <button type="button" data-bg="/presets/bg-anime.jpg" style="background-image:url(/presets/bg-anime.jpg)" title="二次元"></button>
+          <button type="button" data-bg="/presets/bg-gradient.jpg" style="background-image:url(/presets/bg-gradient.jpg)" title="纯色渐变"></button>
+          <button type="button" data-bg="/presets/bg-custom.jpg" style="background-image:url(/presets/bg-custom.jpg)" title="自定义壁纸"></button>
+        </div>
+          </div>
+        </div>
+        <div class="srow">
+          <label for="bg-dim">透明度</label>
+          <input type="range" id="bg-dim" min="0" max="100" step="5" value="55">
+          <input type="number" class="sval-input" id="bg-dim-v" min="0" max="100" step="5" value="55">
+        </div>
+        <div class="srow">
+          <label for="bg-blur">模糊</label>
+          <input type="range" id="bg-blur" min="0" max="24" step="1" value="0">
+          <input type="number" class="sval-input" id="bg-blur-v" min="0" max="24" step="1" value="0">
+        </div>
+      </section>
+
+      <section class="sblock">
+        <div class="sbtitle">卡片背景</div>
+        <div class="srow">
+          <label for="card-alpha">透明度</label>
+          <input type="range" id="card-alpha" min="0" max="100" step="5" value="6">
+          <input type="number" class="sval-input" id="card-alpha-v" min="0" max="100" step="5" value="6">
+        </div>
+        <div class="srow">
+          <label for="card-blur">模糊</label>
+          <input type="range" id="card-blur" min="0" max="20" step="1" value="0">
+          <input type="number" class="sval-input" id="card-blur-v" min="0" max="20" step="1" value="0">
+        </div>        <div class="srow">
+          <label for="card-radius">圆角</label>
+          <input type="range" id="card-radius" min="0" max="80" step="1" value="14">
+          <input type="number" class="sval-input" id="card-radius-v" min="0" max="80" step="1" value="14">
+        </div>        <div class="srow togrow">
+          <label for="opt-name">名称</label>
+          <label class="switch">
+            <input type="checkbox" id="opt-name" checked>
+            <span class="knob"></span>
+          </label>
+          <span class="bghint" style="margin:0 0 0 10px;">关闭后只显示图标，图标按卡片比例放大居中</span>
+        </div>
+        <div class="srow">
+          <label for="card-scale">尺寸</label>
+          <input type="range" id="card-scale" min="80" max="150" step="2" value="100">
+          <input type="number" class="sval-input" id="card-scale-v" min="80" max="150" step="2" value="100">
+        </div>
+        <div class="bghint">透明度 100% = 卡片完全透出背景（边框也一起消失）；模糊 = 卡片自己的毛玻璃</div>
+      </section>
+
+      <section class="sblock">
+        <div class="sbtitle">操作</div>
+        <div class="oprow">
+          <button class="sbtn" id="op-refresh">重新扫描快捷方式</button>
+          <button class="sbtn ghost" id="op-folder">打开快捷方式目录</button>
+        </div>
+        <div class="oprow">
+          <button class="sbtn danger" id="op-quit">退出启动菜单</button>
+        </div>
+      </section>
+
+      <section class="sblock">
+        <div class="sbtitle">排序</div>
+        <div class="srow togrow">
+          <label for="opt-fav">常用优先</label>
+          <label class="switch">
+            <input type="checkbox" id="opt-fav">
+            <span class="knob"></span>
+          </label>
+          <span class="bghint" style="margin:0 0 0 10px;">开启后：用得多的排前面，其余按名称首字母（中文按拼音）</span>
+        </div>
+      </section>
+
+      <section class="sblock">
+        <div class="sbtitle">RGB 流动速度</div>
+        <div class="seg" id="seg-speed"></div>
+        <div class="bghint">影响顶栏、状态栏、侧栏、卡片、logo 上所有流动效果</div>
+      </section>
+
+      <section class="sblock">
+        <div class="sbtitle">界面字号</div>
+        <div class="seg" id="seg-fs">
+          <button type="button" data-fs="0.92">小</button>
+          <button type="button" data-fs="1">标准</button>
+          <button type="button" data-fs="1.08">大</button>
+          <button type="button" data-fs="1.16">特大</button>
+        </div>
+      </section>
+
+    </div>
+  </aside>
+</div>
+</body>
+</html>
