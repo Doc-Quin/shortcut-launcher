@@ -227,29 +227,24 @@ DIR_ALIAS = {
 
 
 def classify(app: dict) -> str:
-    """分组策略：优先用快捷方式所在的子目录名（这样别的用户目录结构不同也能自适应），
-    只有放在根目录的条目才退回关键词猜测。"""
+    """分类只看两层文件夹结构：
+    - 根目录散放的文件          → other
+    - 一级子文件夹里的快捷方式  → 该文件夹名（常见名并进内置分类）
+    - 一级子文件夹里的非快捷方式 → other
+    """
     sub = (app.get("sub") or "").strip()
-    if sub:
-        # 目录名是常见叫法就并进内置分类（避免「游戏」和 dir:游戏 重复），
-        # 不认识的目录名单独成为一个分类，名字直接用它
-        whole = DIR_ALIAS.get(sub) or DIR_ALIAS.get(sub.lower())
-        if whole:
-            return whole
-        return "dir:" + sub
-    name = (app.get("name") or "").strip()
-    over = NAME_OVERRIDE.get(name.lower())
-    if over:
-        return over
-    hay = " ".join([
-        app.get("name", ""), app.get("file", ""),
-        app.get("target", ""), app.get("args", ""),
-    ]).lower()
-    for key, _label, words in GROUPS:
-        for w in words:
-            if w.lower() in hay:
-                return key
-    return "other"
+    kind = (app.get("kind") or "").strip().lower()
+
+    if not sub:
+        return "other"
+    if kind not in ("lnk", "url", "appref", "exe"):
+        return "other"
+
+    whole = DIR_ALIAS.get(sub) or DIR_ALIAS.get(sub.lower())
+    if whole:
+        return whole
+    return "dir:" + sub
+
 
 
 GROUP_LABELS = [(k, l) for k, l, _ in GROUPS] + [("other", "其他")]

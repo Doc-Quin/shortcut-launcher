@@ -341,12 +341,22 @@ if (-not $Root -or -not (Test-Path -LiteralPath $Root)) {
 }
 $rootFull = (Get-Item -LiteralPath $Root).FullName.TrimEnd('\')
 $exts = @('.lnk', '.url', '.exe', '.appref-ms')
+# 明显不是「程序入口」的杂项不扫，免得把配置/缓存塞进菜单
+$skipExts = @('.ini', '.db', '.tmp', '.log', '.dat', '.cfg', '.cache', '.bak',
+              '.sys', '.dll', '.pdb', '.ilk', '.lock', '.json', '.xml', '.yml', '.yaml')
 
-# 只读两层：根目录的文件 + 根目录下一级子文件夹里的文件。
-# 第二层以下不再深入 —— 分类只看第一层文件夹名，结构稳定、可预测。
+# 只读两层：
+#   第一层 根目录的任意文件      → 分类「其他」
+#   第二层 一级子文件夹里的任意文件 → 快捷方式按文件夹名分类，其它也归「其他」
+# 第二层以下不再深入。
 $files = New-Object System.Collections.ArrayList
 foreach ($f in (Get-ChildItem -LiteralPath $rootFull -Force -File -ErrorAction SilentlyContinue)) {
-    if ($exts -contains $f.Extension.ToLower()) { [void]$files.Add($f) }
+    if ($skipExts -notcontains $f.Extension.ToLower()) { [void]$files.Add($f) }
+}
+foreach ($d in (Get-ChildItem -LiteralPath $rootFull -Force -Directory -ErrorAction SilentlyContinue)) {
+    foreach ($f in (Get-ChildItem -LiteralPath $d.FullName -Force -File -ErrorAction SilentlyContinue)) {
+        if ($skipExts -notcontains $f.Extension.ToLower()) { [void]$files.Add($f) }
+    }
 }
 foreach ($d in (Get-ChildItem -LiteralPath $rootFull -Force -Directory -ErrorAction SilentlyContinue)) {
     foreach ($f in (Get-ChildItem -LiteralPath $d.FullName -Force -File -ErrorAction SilentlyContinue)) {
