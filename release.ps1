@@ -64,6 +64,32 @@ $verText = Get-Content $versions -Raw -Encoding UTF8
 if ($verText -match [regex]::Escape("v$ver")) { Pass "docs/VERSIONS.md 有 v$ver 条目" }
 else { Fail "docs/VERSIONS.md 缺 v$ver 条目（写清改了什么、为什么）" }
 
+# 3b. 最近 5 个 tag 也必须都有条目
+#     只查新版本是抓不住漏掉的：v1.7.8 / v1.7.9 那次是「脚本锚点未命中、静默没写进去」，
+#     文件根本没变，git status 干净，release.ps1 又只问「新版本在不在」——连续两版丢条目都没人发现。
+#     这里倒着查历史，缺任何一个都点名。
+$recentTags = @()
+try {
+    $recentTags = & git -C $base tag --list 'v*' --sort=-v:refname 2>$null | Select-Object -First 5
+}
+catch { }
+if ($recentTags -and $recentTags.Count -gt 0) {
+    $missing = @()
+    foreach ($t in $recentTags) {
+        if ($verText -notmatch [regex]::Escape("$t ")) { $missing += $t }
+    }
+    if ($missing.Count -eq 0) {
+        Pass "近 5 个 tag 在 VERSIONS.md 里都有条目（$($recentTags -join ', ')）"
+    }
+    else {
+        Fail "VERSIONS.md 缺这些版本的条目：$($missing -join ', ')"
+        Write-Host "        原因多半是插入脚本锚点没命中、静默返回原文。用"### vX.Y.Z — 标题"当锚点时，先确认上一版条目真的存在。" -ForegroundColor DarkGray
+    }
+}
+else {
+    Write-Host "  [note] 拿不到 tag 列表，跳过历史条目检查" -ForegroundColor DarkGray
+}
+
 # 4. 顶栏版本号（应由 meta 驱动，不该硬编码成别的版本）
 $htmlText = Get-Content $html -Raw -Encoding UTF8
 $hardcoded = [regex]::Matches($htmlText, '(?<![A-Za-z0-9])v(\d+\.\d+\.\d+)(?![0-9])') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
