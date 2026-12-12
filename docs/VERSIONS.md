@@ -2,6 +2,51 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.8.3 — 环的来源只剩两个类，删掉 :focus-visible（2026-12-13）
+
+双环问题排查了六轮，最后定位到两类「不靠类名」的环源：
+
+**① `:focus-visible`（已删）**
+
+```css
+.card:focus-visible .halo{ opacity:1; }   /* ← 删掉 */
+```
+
+卡片被鼠标点过会拿到 DOM 焦点；用户之后按方向键，浏览器切进「键盘交互」模式，`:focus-visible` 立刻成立。它不是类，ESC 里那个「删掉 is-active / armed / hovering / clicked」的循环**动不了它**——所以点过的那张卡环怎么清都清不掉。另外 `onCardClick` 里补了 `node.blur()`。
+
+**② 只剩两个环源，全部基于类名**
+
+```css
+.card.is-active[data-sel="key"] .halo{ opacity:1; }   /* 键盘选中 */
+.card.armed.hovering           .halo{ opacity:1; }    /* 单击待确认 + 鼠标在 */
+```
+
+`.armed` 和 `.hovering` 都由 `mouseenter` / `mouseleave` 维护，鼠标离开两个一起删。再加一条兜底：每次 `mousemove` 都用 `getBoundingClientRect()` 校验鼠标是否真在那张卡上，不在就撤 `.armed`——不依赖 `mouseleave` 是否触发。
+
+**③ ESC 清四个类，任一存在就触发**
+
+```js
+if ($('#grid .card.is-active, #grid .card.armed, #grid .card.hovering')) {
+  $$('#grid .card').forEach(c => {
+    c.classList.remove('is-active');
+    c.classList.remove('armed');
+    c.classList.remove('hovering');
+    c.classList.remove('clicked');
+    delete c.dataset.sel;
+  });
+  curIdx = -1;
+  return;    // 不走「再按一次退出」的计时
+}
+```
+
+**④ 开局不自动选中**
+
+`curIdx` 初值改成 `-1`；`selectGroup(key, silent)` 里 `curIdx = silent ? -1 : 0`、`if (!silent) focusCard(0, false)`；`waitScanDone()` 里同样不选中；`resize` 回调加 `if (curIdx >= 0)` 守卫（`focusCard` 内部 `Math.max(0, ...)` 会把 -1 夹成 0，不守卫就会在窗口尺寸变化时把第一张点亮）。
+
+**⑤ 附带的调试设施**
+
+`F9` 切换一个调试条，直接印出每张亮环卡片真实的 `className`、`data-sel`、`getComputedStyle(halo).opacity`、`document.activeElement`——排查这类「环从哪来」的问题不该靠读 CSS 推断。默认隐藏，不影响正常使用。后端加 `MENU_DEBUG=1` 环境变量可让 pywebview 开 DevTools。
+
 ### v1.8.2 — 卡片 halo 光晕、Esc 分段、搜索只认名字（2026-12-13）
 
 **① 悬停/选中的 RGB 环绕光晕**

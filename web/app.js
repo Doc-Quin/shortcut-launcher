@@ -77,7 +77,7 @@ let DATA = null;          // {meta, groups, apps}
 let ASSET_VER = '';       // 用 builtAt 当图标版本号，重建后立刻换图
 let APPS = [];            // 当前分类 + 搜索过滤后的列表
 let curGroup = 'all';
-let curIdx = 0;
+let curIdx = -1;   // -1 = 没有键盘选中（开局就是这个状态）
 let cols = 1;
 let escArm = 0;
 let toastTimer = null;
@@ -444,9 +444,10 @@ function selectGroup(key, silent) {
   document.body.dataset.group = key;
   $$('#sideItems .side-item').forEach(b => b.classList.toggle('on', b.dataset.key === key));
   $('#groupName').textContent = groupLabel(key);
-  curIdx = 0;
+  // 启动（silent）不自动选中第一张 —— 开局不该出现键盘悬停框，等用户按方向键再亮。
+  curIdx = silent ? -1 : 0;
   renderGrid();
-  focusCard(0, false);
+  if (!silent) focusCard(0, false);
   if (!silent) {
     // 切分类时把网格滚回顶部
     $('.grid').scrollTop = 0;
@@ -528,15 +529,24 @@ function renderGrid() {
     node.onclick = () => onCardClick(app, node, i);
     node.oncontextmenu = (e) => {
       e.preventDefault();
-      focusCard(i, false);
+      focusCard(i, false, 'mouse');
       openFolder(app);
     };
+    // 点过的卡标记 .clicked（压掉 hover 圈），鼠标离开再撤
+    // 鼠标进出完全由这两个监听维护状态，不依赖 CSS :hover
+    node.addEventListener('mouseenter', () => node.classList.add('hovering'));
+    node.addEventListener('mouseleave', () => {
+      node.classList.remove('hovering');
+      node.classList.remove('armed');
+    });
     frag.appendChild(node);
   });
   grid.appendChild(frag);
   applyShowName();
   measureCols();
-  focusCard(Math.min(curIdx, APPS.length - 1), true);
+  // curIdx 为 -1 时不要调 focusCard —— 它内部 Math.max(0,...) 会把 -1 夹成 0，
+  // 于是「开局不选中」又被这一行点亮第一张。
+  if (curIdx >= 0) focusCard(Math.min(curIdx, APPS.length - 1), true);
 }
 
 function measureCols() {
@@ -545,12 +555,18 @@ function measureCols() {
   cols = Math.max(1, parts.length);
 }
 
-function focusCard(i, scroll) {
+function focusCard(i, scroll, by) {
   const cards = $$('#grid .card');
   if (!cards.length) return;
   i = Math.max(0, Math.min(i, cards.length - 1));
   curIdx = i;
-  cards.forEach((c, k) => c.classList.toggle('is-active', k === i));
+  cards.forEach((c, k) => {
+    // 鼠标单击（by=mouse）完全不留选中框 —— 单击只是填状态栏，视觉上不该有残留
+    const on = (k === i) && by !== 'mouse';
+    c.classList.toggle('is-active', on);
+    if (on) c.dataset.sel = by || 'key';
+    else delete c.dataset.sel;
+  });
   const card = cards[i];
   if (scroll) card.scrollIntoView({ block: 'nearest' });
   const app = APPS[i];
@@ -573,7 +589,9 @@ const CLICK_GAP = 700;
 let lastHit = { id: null, t: 0 };
 
 function onCardClick(app, node, idx) {
-  focusCard(idx, false);
+  focusCard(idx, false, 'mouse');   // 鼠标单击：选中但不该常亮
+  // 点完立刻压掉这张卡的 hover 圈，鼠标离开后才恢复
+  if (node) { node.classList.add('clicked'); if (node.blur) node.blur(); }
   const now = Date.now();
   if (lastHit.id === app.id && now - lastHit.t <= CLICK_GAP) {
     lastHit = { id: null, t: 0 };
@@ -585,7 +603,7 @@ function onCardClick(app, node, idx) {
     node.classList.remove('armed');
     void node.offsetWidth;
     node.classList.add('armed');
-    setTimeout(() => node.classList.remove('armed'), 420);
+    // 不再自动撤 .armed —— 它是「待确认」状态，鼠标离开才清（见 mouseleave）
   }
 }
 
@@ -750,6 +768,11 @@ async function quit() {
 
 /* ---------------- 键盘 ---------------- */
 document.addEventListener('keydown', (e) => {
+  // 键盘一动就进「键盘模式」：hover 的 halo 让位给选中框，避免两张卡同时亮
+  if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End' ||
+      e.key === 'Enter' || e.key === 'Tab') {
+    document.body.classList.add('kbd-mode');
+  }
   const inSearch = document.activeElement === $('#q');
 
   if (e.key === 'F11') { e.preventDefault(); toggleFull(); return; }
@@ -769,8 +792,16 @@ document.addEventListener('keydown', (e) => {
     }
     // 有键盘选中就先取消它 —— 第一次 Esc 只退出选中态，
     // 不直接进「再按一次退出」的计时，否则手一抖就退出程序了。
-    if ($('#grid .card.is-active')) {
-      $$('#grid .card').forEach(c => c.classList.remove('is-active'));
+    // ESC 一律清掉所有环（is-active / armed / hovering / clicked）——
+    // 不管环是怎么来的，这一下必须全灭。
+    if ($('#grid .card.is-active, #grid .card.armed, #grid .card.hovering')) {
+      $$('#grid .card').forEach(c => {
+        c.classList.remove('is-active');
+        c.classList.remove('armed');
+        c.classList.remove('hovering');
+        c.classList.remove('clicked');
+        delete c.dataset.sel;
+      });
       curIdx = -1;
       return;
     }
@@ -862,8 +893,41 @@ $('.side').addEventListener('wheel', (e) => {
 
 window.addEventListener('resize', () => {
   measureCols();
-  focusCard(curIdx, false);
+  if (curIdx >= 0) focusCard(curIdx, false);   // curIdx 为 -1（启动未选中）时不要点亮第一张
 });
+
+// ============================================================
+// 全局兜底：鼠标每次移动都校验一遍 .armed
+// ────────────────────────────────────────────────────────────
+// mouseleave 依赖 DOM 事件链，卡片被重建 / 鼠标滑过合成层边缘时可能丢。
+// 这里不看事件，直接量鼠标坐标和卡片矩形 —— 鼠标压根不在它上面就撤掉 armed。
+// 这是「双环」问题的根治手段，不靠撤销事件是否可靠。
+// ============================================================
+document.addEventListener('mousemove', (e) => {
+  const armed = document.querySelectorAll('#grid .card.armed');
+  if (!armed.length) return;
+  armed.forEach(c => {
+    const r = c.getBoundingClientRect();
+    const inside = e.clientX >= r.left && e.clientX <= r.right &&
+                   e.clientY >= r.top && e.clientY <= r.bottom;
+    if (!inside) c.classList.remove('armed');
+  });
+}, { passive: true });
+
+// 鼠标「真的移动」才回到鼠标模式。原来任何一次 mousemove 都退出键盘模式，
+// 而键盘按下后系统仍会派发零星的 mousemove（光标微抖、窗口重绘重算位置），
+// 于是 kbd-mode 刚加上就被摘掉，hover 的那张又亮了 —— 表现就是两张卡同时有框。
+let _lastMx = -1, _lastMy = -1;
+window.addEventListener('mousemove', (e) => {
+  if (_lastMx < 0) { _lastMx = e.clientX; _lastMy = e.clientY; return; }
+  const moved = Math.abs(e.clientX - _lastMx) + Math.abs(e.clientY - _lastMy);
+  if (moved < 10) return;            // 抖动不算
+  _lastMx = e.clientX;
+  _lastMy = e.clientY;
+  if (document.body.classList.contains('kbd-mode')) {
+    document.body.classList.remove('kbd-mode');
+  }
+}, { passive: true });
 
 /* 背景光斑元素 */
 (function addAurora() {
@@ -1686,7 +1750,7 @@ async function waitScanDone(maxMs = 60000) {
       curGroup = 'all';
       renderSide();
       renderGrid();
-      focusCard(0, false);
+      curIdx = -1;
       toast('已扫到 ' + (r.apps ? r.apps.length : 0) + ' 个快捷方式', 'ok', 3000);
       return true;
     }
@@ -1699,3 +1763,60 @@ async function waitScanDone(maxMs = 60000) {
     if (el) { delete el.dataset.scanning; el.title = ''; }
   }
 }
+
+
+/* ================= 调试条（F9） =================
+   目的：不再从 CSS 规则推断「环是谁点亮的」，
+   直接把每张卡的真实 className 和 halo 的 computed opacity 打出来。 */
+let _dbgOn = false;
+let _dbgTimer = null;
+
+function dbgScan() {
+  const box = document.getElementById('dbg');
+  if (!box || box.hidden) return;
+  const rows = [];
+  const cards = document.querySelectorAll('#grid .card');
+  cards.forEach((card, i) => {
+    const halo = card.querySelector('.halo');
+    if (!halo) return;
+    const op = parseFloat(getComputedStyle(halo).opacity) || 0;
+    if (op < 0.05) return;                      // 只有亮着的才印
+    const name = (card.querySelector('.name') || {}).textContent || '?';
+    rows.push(
+      '#' + i + ' ' + name +
+      '\n   class=[<b>' + card.className + '</b>]' +
+      '\n   data-sel=[<i>' + (card.dataset.sel || '') + '</i>]' +
+      '   halo.opacity=' + op.toFixed(2) +
+      '   focus=' + (document.activeElement === card) +
+      '   activeEl=' + (document.activeElement ? document.activeElement.id || document.activeElement.className : 'null')
+    );
+  });
+  box.textContent = '';
+  const head = document.createElement('div');
+  head.innerHTML = 'kbd-mode=' + document.body.classList.contains('kbd-mode') +
+    '  curIdx=' + curIdx +
+    '  armed/hovering/is-active 共 ' + rows.length + ' 张亮环\n' +
+    '色彩来源：class 类名 + computed opacity（真实值，非推断）\n' +
+    '────────────────────────────';
+  box.appendChild(head);
+  const body = document.createElement('div');
+  body.innerHTML = rows.length ? rows.join('\n') : '（无卡片亮环）';
+  box.appendChild(body);
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'F9') {
+    e.preventDefault();
+    const box = document.getElementById('dbg');
+    if (!box) return;
+    _dbgOn = !_dbgOn;
+    box.hidden = !_dbgOn;
+    if (_dbgOn) {
+      dbgScan();
+      _dbgTimer = setInterval(dbgScan, 400);
+    } else {
+      clearInterval(_dbgTimer);
+      _dbgTimer = null;
+    }
+  }
+});

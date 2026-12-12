@@ -189,7 +189,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.8.2"
+APP_VERSION = "1.8.3"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -880,7 +880,8 @@ def open_window_webview(port: int, w: int, h: int, x: int, y: int) -> bool:
 
         threading.Thread(target=_hide_console, daemon=True).start()
         threading.Thread(target=_apply_app_icon, daemon=True).start()
-        webview.start(gui="edgechromium")   # 阻塞到窗口关闭；服务在 daemon 线程里继续跑
+        _dbg = os.environ.get("MENU_DEBUG", "") == "1"
+        webview.start(gui="edgechromium", debug=_dbg)   # MENU_DEBUG=1 时开 DevTools 与远程调试端口
         log("WebView2 窗口已关闭，退出")
         # 窗口关闭 = 结束整个程序。daemon 线程会随解释器退出，但 WebView2 的
         # 子进程和 COM 对象不一定立刻回收，硬退一次最干净。

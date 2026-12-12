@@ -2314,10 +2314,10 @@ aside.side,
   animation:haloSpin 4.5s linear infinite;
 }
 
-.card:hover .halo,
-.card:focus-visible .halo{
-  opacity:1;
-}
+/* 鼠标悬停不亮 RGB 环 —— 环只表示「单击一次、待确认」或键盘选中 */
+/* .card:focus-visible .halo 已删除 —— 卡片被点过会带焦点，用户按过方向键后
+   浏览器进入键盘模式，:focus-visible 就成立，环怎么都清不掉（ESC 也不行，
+   因为它不靠类名）。环只认两个来源：.armed.hovering 和 .is-active[data-sel=key]。 */
 
 /* ============================================================
    有了环绕 halo 之后，卡片自带的两条装饰线就重复了：
@@ -2331,6 +2331,53 @@ aside.side,
 }
 /* 键盘选中的那张卡（方向键移动）也要有 halo —— 代码里用的是 .is-active 类，
    不是 :focus-visible（卡片是 div，不会真的获得 DOM 焦点）。 */
-.card.is-active .halo{
+.card.is-active[data-sel="key"] .halo{
   opacity:1;
 }
+
+/* ============================================================
+   键盘模式 / 鼠标模式互斥
+   ────────────────────────────────────────────────────────────
+   鼠标停在一张卡上、又按方向键选了另一张时，两张都会亮
+   （一张来自 :hover，一张来自 .is-active[data-sel=key]），
+   看起来像「同时有两个悬停框」。
+   凡是键盘操作就把 hover 的 halo 关掉，鼠标一动再恢复。
+   ============================================================ */
+body.kbd-mode .card.hovering .halo{
+  opacity:0;
+}
+
+/* 单击一次 = 待确认，亮 RGB 环；鼠标一离开就全恢复 */
+/* 单击一次 = 待确认，亮 RGB 环。必须同时满足 hover ——
+   鼠标一离开环就消失，不会出现「鼠标不在这张卡上却亮着环」。 */
+/* 环的显示完全由 JS 维护的两个类决定：.armed（单击过） + .hovering（鼠标在卡上）。
+   不用 CSS :hover —— WebView2 里鼠标快速移出或移到合成层边缘时，
+   :hover 状态偶尔不会立刻撤销，表现就是「鼠标早就移开了，环还亮着」。 */
+.card.armed.hovering .halo{
+  opacity:1;
+}
+body.kbd-mode .card.is-active[data-sel="key"] .halo{
+  opacity:1;
+}
+
+
+/* .clicked 已废弃：环的显示完全由 .armed:hover 控制 */
+
+
+/* ===== 调试条（F9 开关）：直接读出每张卡的真实类名和 halo 计算样式 ===== */
+#dbg{
+  position:fixed;
+  right:8px; bottom:56px;
+  max-width:760px; max-height:300px; overflow:auto;
+  padding:10px 12px;
+  background:rgba(0,0,0,.88);
+  color:#7ef7c8;
+  font:11px/1.55 Consolas,monospace;
+  border:1px solid #2a4a5a; border-radius:8px;
+  z-index:99999;
+  white-space:pre;
+  pointer-events:none;
+}
+#dbg[hidden]{ display:none !important; }
+#dbg b{ color:#ffd166; }
+#dbg i{ color:#ff6b9d; font-style:normal; }
