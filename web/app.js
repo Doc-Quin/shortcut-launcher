@@ -1122,6 +1122,13 @@ function bindRootPick() {
       }).then(x => x.json());
       if (!r2.ok) { toast('挂载失败：' + (r2.error || ''), 'err', 7000); return; }
       inp.value = r2.root || path;
+      if (r2.scanning) {
+        // 扫描在后台跑，别等这个 HTTP——轮询到结束再刷新界面
+        inp.dataset.scanning = '1';
+        toast('已挂载，正在扫描快捷方式…', 'ok', 2500);
+        await waitScanDone();
+        return;
+      }
       DATA = await api('/api/apps');
       ASSET_VER = String(DATA.meta.builtAt || '').replace(/\D/g, '');
       renderSide();
@@ -1244,3 +1251,47 @@ async function runCheckUpdate(btn) {
   }
 }
 window.runCheckUpdate = runCheckUpdate;
+
+/* 挂载后扫描是后台跑的，轮询到结束再刷新界面 */
+async function waitScanDone(maxMs = 60000) {
+  const t0 = Date.now();
+  let dots = 0;
+  const spin = setInterval(() => {
+    dots = (dots + 1) % 4;
+    const el = $('#root-path');
+    if (el && el.dataset.scanning === '1') {
+      el.title = '正在扫描' + '·'.repeat(dots);
+    }
+  }, 400);
+  try {
+    while (Date.now() - t0 < maxMs) {
+      await new Promise(r => setTimeout(r, 700));
+      let r;
+      try {
+        r = await fetch('/api/apps', { headers: { 'X-Menu-Key': '1' } }).then(x => x.json());
+      } catch (e) {
+        continue;   // 扫描期间偶发失败，继续等
+      }
+      const meta = (r && r.meta) || {};
+      if (meta.scanning) continue;
+      clearInterval(spin);
+      if (meta.scanOk === false) {
+        toast('扫描失败：' + (meta.scanErr || '未知错误'), 'err', 6000);
+        return false;
+      }
+      DATA = r;
+      APPS = currentList();
+      renderSide();
+      renderGrid();
+      toast('已扫到 ' + (r.apps ? r.apps.length : 0) + ' 个快捷方式', 'ok', 3000);
+      return true;
+    }
+    clearInterval(spin);
+    toast('扫描超时，请点「重新扫描快捷方式」再试', 'err', 5000);
+    return false;
+  } finally {
+    clearInterval(spin);
+    const el = $('#root-path');
+    if (el) { delete el.dataset.scanning; el.title = ''; }
+  }
+}

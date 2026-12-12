@@ -28,7 +28,7 @@ ICONS = os.path.join(DATA, "icons")
 APPS_JSON = os.path.join(DATA, "apps.json")
 LOG = os.path.join(DATA, "launcher.log")
 
-STATE = {"apps": [], "root": "", "root_invalid": False, "builtAt": "", "port": 0, "edge": None, "shutting": False}
+STATE = {"apps": [], "scanning": False, "scan_ok": None, "scan_err": "", "scan_count": 0, "root": "", "root_invalid": False, "builtAt": "", "port": 0, "edge": None, "shutting": False}
 LCK = threading.Lock()
 
 # 界面设置（背景图等）单独存，不跟 apps.json 混
@@ -102,7 +102,7 @@ def run_build_at(root: str) -> tuple[bool, str]:
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
              "-File", script, "-Root", root],
             capture_output=True, text=True, timeout=900,
-            creationflags=CREATE_NO_WINDOW,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         return r.returncode == 0, (r.stdout or "") + (r.stderr or "")
     except Exception as e:
@@ -167,7 +167,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.4.3"
+APP_VERSION = "1.4.4"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -732,14 +732,25 @@ def port_free(port: int) -> bool:
         s.close()
 
 
-def is_our_launcher(port: int) -> bool:
-    """端口被占时判断是不是已经在跑的自己"""
+def is_our_launcher(port: int):
+    """端口被占时判断是不是「本目录这一份」已经在跑。
+
+    返回 (是否同一份安装, 对方 BASE)。
+    多份拷贝共存时必须比对 BASE：只看 app 名会把别人的实例当成自己，
+    结果新拷贝直接打开了旧实例的窗口，配置全串了。
+    """
     try:
         import urllib.request
         with urllib.request.urlopen("http://127.0.0.1:%d/api/ping" % port, timeout=0.8) as r:
-            return b"launch-menu" in r.read(200)
+            raw = r.read(600)
+        data = json.loads(raw.decode("utf-8", "replace"))
+        if data.get("app") != "launch-menu":
+            return False, ""
+        theirs = (data.get("base") or "").rstrip("\\/").lower()
+        mine = BASE.rstrip("\\/").lower()
+        return (theirs == mine), (data.get("base") or "")
     except Exception:
-        return False
+        return False, ""
 
 
 # ---------------------------------------------------------------- HTTP
@@ -812,7 +823,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         if path == "/api/ping":
-            self._json({"app": "launch-menu", "port": STATE["port"]})
+            self._json({"app": "launch-menu", "port": STATE["port"], "base": BASE})
             return
         if path == "/api/apps":
             maybe_reload()
@@ -979,13 +990,34 @@ class Handler(BaseHTTPRequestHandler):
             lib = read_lib()
             lib["root"] = root
             write_lib(lib)
-            ok, out = run_build_at(root)
-            if not ok:
-                self._json({"ok": False, "error": "扫描失败", "log": out[-2000:]})
-                return
-            self.state["apps"] = None
-            apps = current_apps()
-            self._json({"ok": True, "root": root, "count": len(apps)})
+            STATE["root"] = root
+            STATE["root_invalid"] = False
+
+            # 扫描要 10 秒上下，绝不能占着请求把它卡死——放后台线程，立刻回响应。
+            def _bg_build():
+                try:
+                    ok, out = run_build_at(root)
+                    with LCK:
+                        STATE["scanning"] = False
+                        STATE["scan_ok"] = ok
+                        STATE["scan_err"] = "" if ok else (out[-1500:] or "扫描失败")
+                        if ok:
+                            STATE["apps"] = None      # 让下次读盘
+                            STATE["scan_count"] = len(current_apps())
+                    log("后台扫描完成 ok=%s count=%s" % (ok, STATE.get("scan_count")))
+                except Exception:
+                    with LCK:
+                        STATE["scanning"] = False
+                        STATE["scan_ok"] = False
+                        STATE["scan_err"] = "后台扫描异常"
+                    log("后台扫描异常:\n" + traceback.format_exc())
+
+            with LCK:
+                STATE["scanning"] = True
+                STATE["scan_ok"] = None
+                STATE["scan_err"] = ""
+            threading.Thread(target=_bg_build, daemon=True).start()
+            self._json({"ok": True, "root": root, "scanning": True})
             return
 
         if path == "/api/refresh":
@@ -1046,10 +1078,15 @@ def main() -> None:
         if port_free(p):
             port = p
             break
-        if is_our_launcher(p):
-            log("已有实例在 %d，直接开窗口" % p)
+        same, theirs = is_our_launcher(p)
+        if same:
+            log("本目录的实例已在 %d，直接开窗口" % p)
             open_window(p)
             return
+        if theirs:
+            # 端口被「另一个目录的启动菜单」占着——绝不能复用，换下一个端口起自己
+            log("端口 %d 被另一份实例占用（%s），继续找空位" % (p, theirs))
+            continue
     if not port:
         log("端口全被占用，放弃")
         return

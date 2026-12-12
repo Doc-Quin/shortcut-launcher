@@ -1,9 +1,12 @@
-﻿# 中文路径与输出兼容：PowerShell 默认按系统代码页(GBK)输出，
+﻿param(
+    [string]$Root = ''
+)
+
+# 中文路径与输出兼容：PowerShell 默认按系统代码页(GBK)输出，
 # Python 端按 UTF-8 解码会乱码，这里强制统一成 UTF-8。
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
-﻿#requires -Version 5.1
 <#
   扫描快捷方式目录 → data\apps.json + data\icons\*.png
   由 launcher.py 在数据缺失时自动调用，也可单独运行来刷新。
@@ -16,9 +19,6 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
   拿到图之后统一 Normalize：裁掉透明边 → 等比缩放到 232 → 居中贴进 256×256 画布，
   这样 16px 的老图标和 256px 的新图标在网格里大小才一致。
 #>
-param(
-    [string]$Root = ''
-)
 
 function Pick-Root {
     # 1) 桌面\快捷方式  2) 开始菜单\程序  3) 桌面本身
