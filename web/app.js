@@ -1256,18 +1256,19 @@ function computeByUsage(arr) {
 function sortApps(list) {
   const arr = list.slice();
 
-  // 两种模式都先看快照 —— 重启后顺序必须和上次看到的一样，
-  // 不能因为「这次启动期间 usage 变了」或者「boot 早期 fav 还没恢复」就自己重排。
-  if (applyAppOrder(arr)) {
-    // 快照可能缺项（新加的快捷方式），补全后再落一次，保证文件里的顺序永远是完整的
-    if (arr.length) saveAppOrder(arr.map(a => a.id));
+  // 只有「全量列表」才允许写快照。
+  // 点进某个分类时 list 是子集（比如工具 17 条），拿它去 saveAppOrder 会把
+  // 76 条的完整快照覆盖成 17 条，回到「全部」就变成「上一子项顺序优先」。
+  const isFull = curGroup === 'all' && !($('#q').value || '').trim();
+
+  if (favFirstOn()) {
+    if (!applyAppOrder(arr)) computeByUsage(arr);
+    if (isFull && arr.length) saveAppOrder(arr.map(a => a.id));
     return arr;
   }
 
-  // 没有快照：常用优先就按使用次数算一次，否则纯名称序。两种都落快照。
-  if (favFirstOn()) return computeByUsage(arr);
+  // 常用优先关掉 → 默认规则：名称序。快照只在「开着」时才有意义。
   arr.sort(byName);
-  if (arr.length) saveAppOrder(arr.map(a => a.id));
   return arr;
 }
 function bindSortOpt() {
@@ -1276,11 +1277,8 @@ function bindSortOpt() {
   cb.checked = favFirstOn();
   cb.onchange = e => {
     try { persistSetting(FAV_KEY, e.target.checked ? '1' : '0'); } catch (err) {}
-    // 主动打开 = 要求「按当前使用次数重排一次」，所以清掉旧快照让它重算；
-    // 关掉则保留快照，顺序不跳。
-    if (e.target.checked) {
-      try { localStorage.removeItem(APPORDER_KEY); } catch (err) {}
-    }
+    // 打开 = 清快照重算一次；关闭 = 丢掉快照，立刻回名称序。
+    try { localStorage.removeItem(APPORDER_KEY); } catch (err) {}
     const cur = curGroup;
     selectGroup(cur, true);
     toast('排序 · ' + (e.target.checked ? '常用优先' : '按名称首字母'), 'ok', 1400);

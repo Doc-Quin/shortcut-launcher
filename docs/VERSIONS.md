@@ -2,6 +2,11 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.7.1 — 关闭常用优先立刻回名称序；子分类不再污染全量快照（2026-12-13）
+
+- **① 关掉不生效**：`sortApps` 之前两种模式都先 `applyAppOrder()`（走快照），所以关掉常用优先后顺序纹丝不动。现在 `fav=false` 直接 `arr.sort(byName)`，快照只在「开着」时才有意义。拨开关两个方向都 `removeItem(APPORDER_KEY)`。
+- **② 子分类污染全量快照（真 bug）**：点进「工具」时 `currentList()` 是 17 条子集，`sortApps` 里那句 `saveAppOrder(arr.map(a => a.id))` 把这 17 个 id 存成了快照，**盖掉 76 条的完整快照**。回到「全部」时前 17 个按工具的顺序排、其余按名称，于是出现「全部变成上一子项内容优先」。
+- **修法**：`sortApps` 里加 `isFull = curGroup === 'all' && !搜索词`，只有全量列表才允许写快照。
 ### v1.7.0 — 设置一律落文件，浏览器内存不再作权威（2026-12-13）
 
 - **架构改动**：`data\ui.json` 成为**唯一真相**。`persistSetting()` 每次改动都 POST 到后端落盘（首次立刻发，同批改动合并 80ms），localStorage 只当会话内的即时回读缓存。
