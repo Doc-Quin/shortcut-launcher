@@ -76,11 +76,35 @@ def run_build_at(root: str) -> tuple[bool, str]:
 
 
 
+def auto_detect_root() -> str:
+    """按顺序探测默认目录（便携用：换机器/U 盘后路径会变）"""
+    home = os.path.expanduser("~")
+    desk = os.path.join(home, "Desktop")
+    cands = [
+        os.path.join(desk, "快捷方式"),
+        os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs"),
+        desk,
+    ]
+    for c in cands:
+        if c and os.path.isdir(c):
+            return c
+    return ""
+
+
 def ensure_root():
-    """ui.json 里还没记录 root 时，用 apps.json 的 root 补齐（首次运行）"""
-    ui = read_ui()
-    if ui.get("root"):
-        return ui["root"]
+    """library.json 里的 root 不存在时重新探测；探测到就写回（便携）"""
+    lib = read_lib()
+    cur = (lib.get("root") or "").strip()
+    if cur and os.path.isdir(cur):
+        return cur
+    # 路径失效（换了机器 / U 盘盘符变了）→ 重新探测
+    found = auto_detect_root()
+    if found:
+        lib["root"] = found
+        write_lib(lib)
+        log(f"root 失效，已重新探测: {cur!r} -> {found!r}")
+        return found
+    return cur
     r = ""
     try:
         with open(APPS_JSON, "r", encoding="utf-8") as f:
@@ -92,6 +116,32 @@ def ensure_root():
         ui["root"] = r
         write_ui(ui)
     return r
+
+
+
+
+# ============ 快捷方式库配置（和 UI 配置分开） ============
+LIB_JSON = os.path.join(DATA, "library.json")
+
+
+def read_lib() -> dict:
+    try:
+        with open(LIB_JSON, "r", encoding="utf-8") as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def write_lib(d: dict) -> None:
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        tmp = LIB_JSON + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, LIB_JSON)
+    except Exception:
+        log("write_lib failed:\n" + traceback.format_exc())
 
 
 def read_ui():
@@ -158,6 +208,7 @@ DIR_ALIAS = {
     "社交": "social", "social": "social",
     "影音": "media", "media": "media", "音乐": "media",
     "工具": "tool", "tool": "tool", "tools": "tool", "实用工具": "tool",
+    "其他": "other", "其它": "other", "other": "other", "misc": "other",
 }
 
 
@@ -256,7 +307,7 @@ def run_build(force: bool = False) -> tuple[bool, str]:
     ps = os.path.join(BASE, "build.ps1")
     if not os.path.isfile(ps):
         return False, "build.ps1 缺失"
-    root = read_ui().get("root") or STATE.get("root") or ""
+    root = read_lib().get("root") or STATE.get("root") or ""
     cmd = [
         "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
         "-File", ps, "-Root", root,
@@ -577,6 +628,16 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ui":
             self._json({"ok": True, **read_ui()})
             return
+
+        if path == "/api/library":
+            lib = read_lib()
+            self._json({"ok": True, "root": lib.get("root") or ""})
+            return
+
+        if path == "/api/pick-folder":
+            self._json({"ok": True, "path": pick_folder_dialog()})
+            return
+
         if path.startswith("/backgrounds/"):
             name = os.path.basename(path[len("/backgrounds/"):])
             fp = os.path.join(UI_BG_DIR, name)
@@ -685,19 +746,15 @@ class Handler(BaseHTTPRequestHandler):
             return
 
 
-        if path == "/api/pick-folder":
-            self._json({"ok": True, "path": pick_folder_dialog()})
-            return
-
         if path == "/api/set-root":
             body = self._read_json()
             root = (body.get("root") or "").strip()
             if not root or not os.path.isdir(root):
                 self._json({"ok": False, "error": "目录不存在：" + root})
                 return
-            ui = read_ui()
-            ui["root"] = root
-            write_ui(ui)
+            lib = read_lib()
+            lib["root"] = root
+            write_lib(lib)
             ok, out = run_build_at(root)
             if not ok:
                 self._json({"ok": False, "error": "扫描失败", "log": out[-2000:]})

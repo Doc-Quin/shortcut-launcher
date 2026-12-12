@@ -1058,9 +1058,9 @@ function bindShowName() {
 /* 程序文件夹挂载：显示当前路径 + 选择 + 立即重扫 */
 async function loadRootPath() {
   try {
-    const ui = await fetch('/api/ui', { headers: { 'X-Menu-Key': '1' } }).then(r => r.json());
+    const lib = await fetch('/api/library', { headers: { 'X-Menu-Key': '1' } }).then(r => r.json());
     const el = $('#root-path');
-    if (el) el.value = ui.root || (DATA && DATA.meta && DATA.meta.root) || '';
+    if (el) el.value = lib.root || (DATA && DATA.meta && DATA.meta.root) || '';
   } catch (e) {}
 }
 

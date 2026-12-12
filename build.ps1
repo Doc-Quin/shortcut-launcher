@@ -304,9 +304,9 @@ function Get-SteamRoot() {
 # Steam 会在本地缓存商店 logo，比 exe 里那张 32px 的强太多
 function Get-SteamLogo([string]$appid) {
     if (-not $Root) { $Root = Pick-Root }
-$root = Get-SteamRoot
-    if (-not $root) { return '' }
-    $cache = Join-Path $root 'appcache\librarycache'
+$steamPath = Get-SteamRoot
+    if (-not $steamPath) { return '' }
+    $cache = Join-Path $steamPath 'appcache\librarycache'
     $names = @(
         "$appid\logo.png",
         "$appid\library_600x900.jpg",
@@ -333,6 +333,12 @@ if (Test-Path -LiteralPath $hideFile) {
 }
 
 $shell = New-Object -ComObject WScript.Shell
+# 兜底：走到这里 $Root 必须是一个真实存在的目录
+if (-not $Root -or -not (Test-Path -LiteralPath $Root)) { $Root = Pick-Root }
+if (-not $Root -or -not (Test-Path -LiteralPath $Root)) {
+    Write-Error "找不到快捷方式目录，请用 -Root 参数指定"
+    exit 1
+}
 $rootFull = (Get-Item -LiteralPath $Root).FullName.TrimEnd('\')
 $exts = @('.lnk', '.url', '.exe', '.appref-ms')
 
