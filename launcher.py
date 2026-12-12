@@ -155,6 +155,9 @@ def ensure_root() -> bool:
     log("库路径失效: " + cur)
     return False
 
+LIB_JSON = os.path.join(DATA, "library.json")
+
+
 def read_lib() -> dict:
     try:
         with open(LIB_JSON, "r", encoding="utf-8") as f:

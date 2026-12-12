@@ -3,6 +3,14 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyTitle("Launch Menu")]
+[assembly: System.Reflection.AssemblyDescription("Windows launcher with folder-driven categories")]
+[assembly: System.Reflection.AssemblyProduct("Launch Menu")]
+[assembly: System.Reflection.AssemblyCompany("YG")]
+[assembly: System.Reflection.AssemblyCopyright("MIT License")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
+
 class LaunchMenu
 {
     [STAThread]
@@ -13,16 +21,17 @@ class LaunchMenu
 
         if (!File.Exists(script))
         {
-            MessageBox.Show("找不到 launcher.py\n请把本程序放在启动菜单的目录里。",
-                "启动菜单", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show("launcher.py not found in:\n" + dir,
+                "Launch Menu", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
 
         string py = FindPythonW(dir);
         if (py == null)
         {
-            MessageBox.Show("找不到 pythonw.exe\n请先安装 Python 3（勾选 Add to PATH），\n或把 pythonw.exe 放到本程序同目录。",
-                "启动菜单", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show("pythonw.exe not found.\n\nInstall Python 3 (check 'Add to PATH') "
+                + "or drop pythonw.exe next to this exe.",
+                "Launch Menu", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
 
@@ -36,18 +45,16 @@ class LaunchMenu
         }
         catch (Exception ex)
         {
-            MessageBox.Show("启动失败：" + ex.Message, "启动菜单",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show("Failed to start: " + ex.Message,
+                "Launch Menu", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
     static string FindPythonW(string dir)
     {
-        // 1) 同目录
         string local = Path.Combine(dir, "pythonw.exe");
         if (File.Exists(local)) return local;
 
-        // 2) 常见安装位置
         string[] cands = new string[]
         {
             @"C:\Program Files\Python313\pythonw.exe",
@@ -63,7 +70,6 @@ class LaunchMenu
         foreach (string c in cands)
             if (File.Exists(c)) return c;
 
-        // 3) PATH
         string pathVar = Environment.GetEnvironmentVariable("PATH") ?? "";
         foreach (string p in pathVar.Split(';'))
         {
