@@ -6,7 +6,7 @@
 
 没有 Electron、没有第三方 Python 包，只需要系统自带的 PowerShell、Python 3 和 Edge。
 
-![screenshot](https://raw.githubusercontent.com/Doc-Quin/shortcut-launcher/master/docs/preview-v2.png)
+![screenshot](docs/preview-3.png)
 
 > 上图为演示数据渲染，不含任何真实程序、路径或壁纸。
 ## 三步开始用
