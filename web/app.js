@@ -776,8 +776,15 @@ document.addEventListener('keydown', (e) => {
 });
 
 function cycleGroup(dir) {
-  const keys = ['all', ...DATA.groups.map(g => g.key)];
+  // 必须从 DOM 读实际顺序 —— DATA.groups 是接口返回的原始顺序，
+  // 用户在侧栏拖过、或者默认按名字排过之后，那个顺序早就不是显示顺序了。
+  // 用错顺序的表现是「按 Tab 切到的分类和侧栏高亮的不是同一条」。
+  const domKeys = $$('#sideItems .side-item')
+    .map(b => b.dataset.key)
+    .filter(Boolean);
+  const keys = domKeys.length ? domKeys : ['all', ...DATA.groups.map(g => g.key)];
   let i = keys.indexOf(curGroup);
+  if (i < 0) i = 0;
   i = (i + dir + keys.length) % keys.length;
   selectGroup(keys[i]);
 }
