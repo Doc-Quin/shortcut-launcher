@@ -35,6 +35,65 @@ UI_BG_DIR = os.path.join(BASE, "data", "backgrounds")
 UI_JSON = os.path.join(BASE, "data", "ui.json")
 
 
+
+
+# ============ 用户挂载的程序文件夹 ============
+def pick_folder_dialog() -> str:
+    """弹系统文件夹选择框，返回选中的路径（取消返回空串）"""
+    ps = (
+        "Add-Type -AssemblyName System.Windows.Forms;"
+        "$f = New-Object System.Windows.Forms.FolderBrowserDialog;"
+        "$f.Description = '选择存放快捷方式的文件夹（里面的子文件夹名会成为分类）';"
+        "$f.ShowNewFolderButton = $false;"
+        "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }"
+    )
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", ps],
+            capture_output=True, text=True, timeout=180,
+            creationflags=CREATE_NO_WINDOW,
+        )
+        out = (r.stdout or "").strip().splitlines()
+        return out[-1].strip() if out else ""
+    except Exception as e:
+        log(f"pick-folder error: {e}")
+        return ""
+
+
+def run_build_at(root: str) -> tuple[bool, str]:
+    """按指定根目录重跑 build.ps1"""
+    script = os.path.join(BASE, "build.ps1")
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-File", script, "-Root", root],
+            capture_output=True, text=True, timeout=900,
+            creationflags=CREATE_NO_WINDOW,
+        )
+        return r.returncode == 0, (r.stdout or "") + (r.stderr or "")
+    except Exception as e:
+        return False, str(e)
+
+
+
+def ensure_root():
+    """ui.json 里还没记录 root 时，用 apps.json 的 root 补齐（首次运行）"""
+    ui = read_ui()
+    if ui.get("root"):
+        return ui["root"]
+    r = ""
+    try:
+        with open(APPS_JSON, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        r = data.get("root") or ""
+    except Exception:
+        pass
+    if r:
+        ui["root"] = r
+        write_ui(ui)
+    return r
+
+
 def read_ui():
     try:
         with open(UI_JSON, "r", encoding="utf-8") as f:
@@ -197,7 +256,7 @@ def run_build(force: bool = False) -> tuple[bool, str]:
     ps = os.path.join(BASE, "build.ps1")
     if not os.path.isfile(ps):
         return False, "build.ps1 缺失"
-    root = STATE.get("root") or r"C:\Users\Administrator\Desktop\快捷方式"
+    root = read_ui().get("root") or STATE.get("root") or ""
     cmd = [
         "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
         "-File", ps, "-Root", root,
@@ -625,6 +684,29 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "error": info})
             return
 
+
+        if path == "/api/pick-folder":
+            self._json({"ok": True, "path": pick_folder_dialog()})
+            return
+
+        if path == "/api/set-root":
+            body = self._read_json()
+            root = (body.get("root") or "").strip()
+            if not root or not os.path.isdir(root):
+                self._json({"ok": False, "error": "目录不存在：" + root})
+                return
+            ui = read_ui()
+            ui["root"] = root
+            write_ui(ui)
+            ok, out = run_build_at(root)
+            if not ok:
+                self._json({"ok": False, "error": "扫描失败", "log": out[-2000:]})
+                return
+            self.state["apps"] = None
+            apps = current_apps()
+            self._json({"ok": True, "root": root, "count": len(apps)})
+            return
+
         if path == "/api/refresh":
             ok, out = run_build()
             with LCK:
@@ -671,6 +753,7 @@ def main() -> None:
     log("=" * 60)
     log("启动器进程 PID=%d" % os.getpid())
 
+    ensure_root()
     if not load_apps():
         log("没有 apps.json，先跑一次扫描…")
         run_build()

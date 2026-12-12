@@ -178,6 +178,8 @@ async function boot() {
   bindSideToggle();
   applyShowName();
   bindShowName();
+  bindRootPick();
+  loadRootPath();
   restoreUi();
   restoreSettings().then(() => { applyCardLook(); applyWallSettings(); applyShowName(); applySideState(); });
   renderSide();
@@ -1050,5 +1052,47 @@ function bindShowName() {
     persistSetting(SHOWNAME_KEY, e.target.checked ? '1' : '0');
     applyShowName();
     setTimeout(() => window.dispatchEvent(new Event('resize')), 220);
+  };
+}
+
+/* 程序文件夹挂载：显示当前路径 + 选择 + 立即重扫 */
+async function loadRootPath() {
+  try {
+    const ui = await fetch('/api/ui', { headers: { 'X-Menu-Key': '1' } }).then(r => r.json());
+    const el = $('#root-path');
+    if (el) el.value = ui.root || (DATA && DATA.meta && DATA.meta.root) || '';
+  } catch (e) {}
+}
+
+function bindRootPick() {
+  const btn = $('#root-pick');
+  if (!btn) return;
+  btn.onclick = async () => {
+    btn.disabled = true;
+    const old = btn.textContent;
+    btn.textContent = '选择中';
+    try {
+      const r = await fetch('/api/pick-folder', { headers: { 'X-Menu-Key': '1' } }).then(x => x.json());
+      if (!r.path) { toast('已取消', '', 1200); return; }
+      const el = $('#root-path');
+      if (el) el.value = r.path;
+      toast('正在按新文件夹扫描…', 'ok', 2000);
+      const r2 = await fetch('/api/set-root', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Menu-Key': '1' },
+        body: JSON.stringify({ root: r.path }),
+      }).then(x => x.json());
+      if (!r2.ok) { toast('扫描失败：' + (r2.error || ''), 'err', 6000); return; }
+      DATA = await api('/api/apps');
+      ASSET_VER = String(DATA.meta.builtAt || '').replace(/\D/g, '');
+      renderSide();
+      selectGroup('all', true);
+      toast('已挂载 · ' + r2.count + ' 个条目', 'ok', 2200);
+    } catch (e) {
+      toast('失败：' + e.message, 'err', 6000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
   };
 }

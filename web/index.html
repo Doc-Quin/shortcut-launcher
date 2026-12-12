@@ -254,6 +254,15 @@ window.onerror = function (m, src, line) {
       </section>
 
       <section class="sblock">
+        <div class="sbtitle">程序文件夹</div>
+        <div class="srow" style="gap:10px;">
+          <input type="text" id="root-path" class="path-input" readonly placeholder="尚未选择">
+          <button class="sbtn" id="root-pick" style="flex:0 0 auto;min-width:96px;">选择…</button>
+        </div>
+        <div class="bghint">把快捷方式按分类放进这个文件夹的子文件夹里，子文件夹名就是分类名</div>
+      </section>
+
+      <section class="sblock">
         <div class="sbtitle">操作</div>
         <div class="oprow">
           <button class="sbtn" id="op-refresh">重新扫描快捷方式</button>
