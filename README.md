@@ -4,7 +4,7 @@
 
 **它不猜你的分类**——你自己用文件夹把快捷方式分好，它只负责扫描、读图标、渲染和启动。
 
-没有 Electron、没有第三方 Python 包，只需要系统自带的 PowerShell、Python 3 和 Edge。
+没有 Electron。界面是本地 HTML，渲染靠系统自带的 WebView2（优先）或 Edge。
 
 ![screenshot](docs/preview-3.png)
 
@@ -80,7 +80,7 @@
 | 组件 | 说明 |
 | --- | --- |
 | Windows 10/11 | 需要 Edge（系统自带） |
-| Python 3.8+ | 无需 pip 安装任何包 |
+| Python 3.8+ | 可选 `pip install pywebview`（装了用 WebView2 渲染，更独立） |
 | PowerShell 5.1 | 系统自带 |
 
 双击 `启动菜单.vbs` 即可（或给它建个桌面快捷方式）。
@@ -146,7 +146,7 @@ MIT
 
 ## 版本
 
-当前 **v1.5.6**。完整变更记录在 [docs/VERSIONS.md](docs/VERSIONS.md)，每个版本的改动、原因和踩过的坑都记在里面。
+当前 **v1.6.0**。完整变更记录在 [docs/VERSIONS.md](docs/VERSIONS.md)，每个版本的改动、原因和踩过的坑都记在里面。
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。发版前跑一次：
 

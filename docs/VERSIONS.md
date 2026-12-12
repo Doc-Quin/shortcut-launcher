@@ -2,6 +2,16 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.6.0 — 与 Edge 解耦：改用 WebView2 进程内渲染（2026-12-13）
+
+**不再依赖 Edge 的 `--app` 模式**。窗口由 Python 自己创建，内嵌系统 WebView2 渲染，不启动浏览器进程、不建 `.edge-profile`。
+
+- 依赖 `pip install pywebview`（`requirements.txt` 已列）；没装自动回退 Edge，不影响使用。
+- **三个必须踩过的坑**（缺一个窗口就不出现，且不报错）：
+  1. `webview.start()` **必须传 `gui="edgechromium"`**。不传时 pywebview 会挑 winforms/mshtml，窗口静默创建失败——进程在跑、日志正常、系统里查不到窗口。
+  2. **控制台必须存在**。`pythonw.exe` 或 `sh.Run(..., 0, ...)` 隐藏启动都会让 edgechromium 后端的 COM 初始化失败。做法：用 `python.exe` 正常启动，`create_window()` 之后再 `ShowWindow(GetConsoleWindow(), SW_HIDE)` 把黑窗藏掉。
+  3. **`.vbs` 必须存成 UTF-16 LE with BOM**。VBScript 按 ANSI 读取，UTF-8（带不带 BOM）都会让中文注释变乱码报「无效字符 800A0408」。
+- 窗口尺寸沿用 `_geometry()` 的 16:9 计算，Edge 和 WebView2 两条路共用。
 ### v1.5.6 — 修后台扫描计数恒为 0（2026-12-13）
 
 `_bg_build()` 里先把 `STATE["apps"] = None` 让下次读盘，紧接着又用 `len(STATE.get("apps") or [])` 数条目——刚被置空，永远数到 0，日志永远是 `count=0`。

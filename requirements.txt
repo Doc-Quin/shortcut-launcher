@@ -1,0 +1,2 @@
+﻿# 可选：装了就用 WebView2 渲染（进程内，不起浏览器），没装自动回退 Edge --app
+pywebview>=6.0

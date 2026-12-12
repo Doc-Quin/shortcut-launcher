@@ -13,6 +13,19 @@ import os
 import re
 import socket
 import subprocess
+
+# pythonw 下 sys.stdout / sys.stderr 是 None，pywebview 的 edgechromium 后端
+# （走 pythonnet/COM）在这种环境下会静默创建窗口失败——进程在跑，窗口不出现。
+# 给它们一个真实文件句柄就能正常出窗。
+try:
+    if sys.stdout is None or sys.stderr is None:
+        import io as _io
+        _out = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "stdio.log"),
+                    "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stdout or _out
+        sys.stderr = sys.stderr or _out
+except Exception:
+    pass
 import sys
 import threading
 import time
@@ -167,7 +180,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.5.6"
+APP_VERSION = "1.6.0"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -630,8 +643,93 @@ def find_edge() -> str:
     return ""
 
 
+def _shell_mode() -> str:
+    """外壳模式：webview（WebView2，进程内）或 edge（--app 模式）。
+    MENU_SHELL=webview|edge 可强制；默认有 webview 就用它。"""
+    forced = (os.environ.get("MENU_SHELL") or "").strip().lower()
+    if forced in ("edge", "webview"):
+        return forced
+    # 默认走 WebView2（需要 pip install pywebview）；
+    # 没装或后端不可用时自动回退 Edge --app，不影响使用。
+    try:
+        import webview  # noqa: F401
+        return "webview"
+    except Exception:
+        return "edge"
+
+
+def open_window_webview(port: int, w: int, h: int, x: int, y: int) -> bool:
+    """用 WebView2 直接开窗：不留浏览器进程、不建 profile、启动更快。
+    成功返回 True（窗口关掉才返回），失败返回 False 让调用方回退 Edge。"""
+    url = "http://127.0.0.1:%d/" % port
+    try:
+        import webview
+        # 压子进程数量：WebView2 默认开一堆 utility/renderer，内存比 Edge 还高。
+        # 保留 GPU（RGB 流光和毛玻璃要用），其余能关的都关。
+        os.environ.setdefault(
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "--renderer-process-limit=1 "
+            "--disable-features=Translate,MediaRouter,msEdgeSyncPromoUI,EdgeSyncPromo,"
+            "msEdgeIdentityFeature,msImplicitSignin,EdgeCollectionsPromo,msEdgeWelcomePage "
+            "--disable-background-networking --disable-component-update "
+            "--disable-features=CalculateNativeWinOcclusion "
+            "--js-flags=--max-old-space-size=256",
+        )
+        log("外壳: WebView2 (pywebview) %dx%d @ (%d,%d)" % (w, h, x, y))
+        webview.create_window(
+            "启动菜单",
+            url,
+            width=w,
+            height=h,
+            x=x,
+            y=y,
+            resizable=True,
+            frameless=False,
+            easy_drag=False,
+            background_color="#05070d",
+        )
+        # 必须显式指定 edgechromium：不指定时 pywebview 会挑 winforms/mshtml，
+        # 窗口静默创建失败（不抛异常、进程在跑、系统里却查不到窗口）。
+        # 控制台必须存在 pywebview 才能初始化 COM，但用户不该看见它——
+        # 窗口一建好就把控制台藏起来。
+        try:
+            import ctypes as _ct
+            _hwnd = _ct.windll.kernel32.GetConsoleWindow()
+            if _hwnd:
+                _ct.windll.user32.ShowWindow(_hwnd, 0)   # SW_HIDE
+        except Exception:
+            pass
+        webview.start(gui="edgechromium")   # 阻塞到窗口关闭；服务在 daemon 线程里继续跑
+        log("WebView2 窗口已关闭，退出")
+        return True
+    except Exception:
+        log("WebView2 启动失败，回退 Edge：\n" + traceback.format_exc())
+        return False
+
+
+def _geometry():
+    """按 16:9 内容区算窗口尺寸并居中（Edge 和 WebView2 共用）"""
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        sw, sh = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    except Exception:
+        sw, sh = 1920, 1080
+    w = min(1760, int(sw * 0.86))
+    want_h = 92 + int(w * 9 / 16) + 52
+    h = min(want_h, int(sh * 0.9))
+    return w, h, max(0, (sw - w) // 2), max(0, (sh - h) // 2)
+
+
 def open_window(port: int) -> None:
     url = "http://127.0.0.1:%d/" % port
+
+    # 首选 WebView2：进程内渲染，不起浏览器进程、不建 profile
+    if _shell_mode() == "webview":
+        w, h, x, y = _geometry()
+        if open_window_webview(port, w, h, x, y):
+            return
+
     edge = find_edge()
     if not edge:
         log("未找到 Edge，回退默认浏览器")
