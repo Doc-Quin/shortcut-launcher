@@ -2,6 +2,12 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.6.4 — 关闭常用优先后保留上次顺序快照（2026-12-13）
+
+- **问题**：打开「常用优先」看到的是按使用次数排的顺序，一关掉立刻跳回名称序，眼睛要重新找一遍。
+- **改法**：`sortApps()` 在常用优先开启时把排好的 id 序列存成 `startmenu.apporder.v1`（快照）；关闭时**先按快照还原**，快照里没有的新条目（新装/新放进去的快捷方式）按名称追加到末尾。快照也没有（第一次用）才走纯名称序。
+- **踩坑**：第一次实现时快照只有 2 个字符（`[]`）——`boot` 早期 `DATA.apps` 还没加载，`sortApps([])` 就把空数组存进去了，把正常快照覆盖掉。改成 `if (arr.length) saveAppOrder(...)`。
+- **配套**：`startmenu.apporder.v1` 加进 `restoreSettings()` 白名单，重启后快照还在。
 ### v1.6.3 — 常用优先不记忆（2026-12-13）
 
 - **根因**：`restoreSettings()` 里有一张后端 → localStorage 的白名单 map，`startmenu.favfirst.v1` **不在里面**。开关本身会 `persistSetting` 写进 `ui.json`，但重启后没人把它读回 localStorage，于是每次都是默认值 `false`。

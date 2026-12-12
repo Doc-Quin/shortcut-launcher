@@ -1006,6 +1006,7 @@ async function restoreSettings() {
       'startmenu.favfirst.v1': d['startmenu.favfirst.v1'],
       'startmenu.sidesalt.v1': d['startmenu.sidesalt.v1'],
       'startmenu.sideorder.v1': d['startmenu.sideorder.v1'],
+      'startmenu.apporder.v1': d['startmenu.apporder.v1'],
     };
     let touched = false;
     for (const [k, v] of Object.entries(map)) {
@@ -1171,22 +1172,62 @@ function favFirstOn() {
   } catch (e) { return true; }
 }
 
+const APPORDER_KEY = 'startmenu.apporder.v1';
+
+function loadAppOrder() {
+  try {
+    const raw = localStorage.getItem(APPORDER_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+
+function saveAppOrder(ids) {
+  try { persistSetting(APPORDER_KEY, JSON.stringify(ids)); } catch (e) {}
+}
+
+function byName(a, b) {
+  const c = zhCollator.compare(a.name || '', b.name || '');
+  if (c !== 0) return c;
+  return zhCollator.compare(a.rel || '', b.rel || '');
+}
+
 function sortApps(list) {
   const fav = favFirstOn();
   const arr = list.slice();
-  arr.sort((a, b) => {
-    if (fav) {
+
+  if (fav) {
+    arr.sort((a, b) => {
       const na = (usage[a.id] && usage[a.id].n) || 0;
       const nb = (usage[b.id] && usage[b.id].n) || 0;
-      if (na !== nb) return nb - na;          // 用得多的优先
+      if (na !== nb) return nb - na;
       const ta = (usage[a.id] && usage[a.id].t) || 0;
       const tb = (usage[b.id] && usage[b.id].t) || 0;
-      if (ta !== tb) return tb - ta;          // 次数相同看最近使用
-    }
-    const c = zhCollator.compare(a.name || '', b.name || '');
-    if (c !== 0) return c;
-    return zhCollator.compare(a.rel || '', b.rel || '');
-  });
+      if (ta !== tb) return tb - ta;
+      return byName(a, b);
+    });
+    // 关掉开关后要保持这个顺序，所以开的时候把结果记下来。
+    // 注意：列表为空时不能存，否则 boot 早期那次空排序会把正常快照覆盖成 []。
+    if (arr.length) saveAppOrder(arr.map(a => a.id));
+    return arr;
+  }
+
+  // 关掉常用优先：优先用上一次「常用状态」的快照，而不是立刻跳回名称序。
+  // 新出现的条目（快照里没有的）按名称排到末尾。
+  const snap = loadAppOrder();
+  if (snap.length) {
+    const rank = new Map(snap.map((id, i) => [id, i]));
+    arr.sort((a, b) => {
+      const ia = rank.has(a.id) ? rank.get(a.id) : Number.MAX_SAFE_INTEGER;
+      const ib = rank.has(b.id) ? rank.get(b.id) : Number.MAX_SAFE_INTEGER;
+      if (ia !== ib) return ia - ib;
+      return byName(a, b);
+    });
+    return arr;
+  }
+
+  arr.sort(byName);
   return arr;
 }
 function bindSortOpt() {
