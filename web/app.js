@@ -759,6 +759,13 @@ document.addEventListener('keydown', (e) => {
 
   if (e.key === '/' && !inSearch) { e.preventDefault(); $('#q').focus(); return; }
 
+  // S 也是搜索（和 / 等价）。守卫 !inSearch 保证在输入框里打 s 不会被吃掉。
+  if ((e.key === 's' || e.key === 'S') && !inSearch) {
+    e.preventDefault();
+    $('#q').focus();
+    return;
+  }
+
   if (e.key === 'Escape') {
     if (inSearch || $('#q').value) {
       $('#q').value = ''; $('#q').blur(); renderGrid(); return;
