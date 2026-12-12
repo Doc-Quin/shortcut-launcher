@@ -2,6 +2,37 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.7.9 — Tab 切分类用了原始顺序，不是侧栏显示顺序（2026-12-13）
+
+复现：拖过侧栏顺序（或让默认名称序生效）之后，按 Tab 切到的分类和侧栏高亮的那条对不上，看起来像「子项乱飞」。
+
+`cycleGroup()` 里写的是：
+
+```js
+const keys = ['all', ...DATA.groups.map(g => g.key)];   // 接口返回的原始顺序
+```
+
+`DATA.groups` 是 `/api/apps` 给的顺序，而侧栏显示的是 `arrangeGroups()` 排过的（用户拖拽 / 默认名称序）。两套顺序不一致，Tab 就在按「看不见的那套」跳。
+
+改成从 DOM 读实际顺序：
+
+```js
+const domKeys = $('#sideItems .side-item').map(b => b.dataset.key).filter(Boolean);
+const keys = domKeys.length ? domKeys : ['all', ...DATA.groups.map(g => g.key)];
+```
+
+顺带一个坑：第一次改写成 `$('#sideItems .side-item')`（单数 `querySelector`，返回单个元素），`.map` 直接抛 `TypeError`，整个键盘处理挂掉。必须是 `$`。
+
+### v1.7.8 — 关闭常用优先不再清快照（2026-12-13）
+
+`applyFav` 里原有一句 `localStorage.removeItem(APPORDER_KEY)`，导致这条链失效：
+
+> 杂项置顶 → 重启 → 关常用优先 → 再开 → 又回到 Everything 第一
+
+因为清掉快照后重开会按 `usage` 重新算一遍，而用户的拖拽结果已经没了。
+
+现在：**关掉只改开关，不动快照**；打开时只有 `!loadAppOrder().length`（从没存过）才 `computeByUsage` 一次并固化。
+
 ### v1.7.7 — 真正的元凶：read-modify-write 不在同一把锁里（2026-12-13）
 
 日志终于把它钉死了：
