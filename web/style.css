@@ -2249,3 +2249,88 @@ aside.side,
 .card .done-flag svg path{
   stroke-width:2.9 !important;
 }
+
+/* ============================================================
+   悬停：整卡四边一圈循环流动的 RGB 描边
+   ────────────────────────────────────────────────────────────
+   不用 at-property 做角度动画（WebView2 支持不稳，一失效整条
+   conic-gradient 就没了）。改成：内层放一个 300% 的圆铺渐变，
+   旋转这个圆；外层用 padding + mask 把圆裁成「圆角矩形的环」。
+   旋转的是圆不是矩形，所以圆角怎么变都不会变形。
+   ============================================================ */
+.card{
+  overflow:visible !important;      /* 负 inset 的 halo 才不会被裁掉 */
+}
+.card .ico{
+  overflow:hidden !important;       /* 真正需要裁的只有图标 */
+}
+
+.card .halo{
+  position:absolute;
+  inset:-4px;
+  padding:3px;                                    /* ← 描边粗细 */
+  border-radius:calc(var(--card-radius, 14px) + 4px);
+  -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite:exclude;
+  opacity:0;
+  transition:opacity .18s ease;
+  pointer-events:none;
+  z-index:7;
+  overflow:hidden;
+}
+
+.card .halo > b{
+  position:absolute;
+  left:50%; top:50%;
+  width:300%; height:300%;
+  margin-left:-150%; margin-top:-150%;
+  border-radius:50%;
+  background:conic-gradient(
+    #ff2d55, #ff8a00, #ffe600, #37ff6b,
+    #00e5ff, #4d7cff, #b14dff, #ff2d9e, #ff2d55);
+  animation:haloSpin 4.5s linear infinite;
+  will-change:transform;
+}
+
+@keyframes haloSpin{
+  from{ transform:rotate(0deg); }
+  to  { transform:rotate(-360deg); }
+}
+
+/* 柔光：同色 conic 加模糊，让描边有发光的厚度 */
+.card .halo::after{
+  content:'';
+  position:absolute;
+  inset:-3px;
+  border-radius:inherit;
+  background:conic-gradient(
+    rgba(255,45,85,.6), rgba(255,138,0,.6), rgba(255,230,0,.6),
+    rgba(55,255,107,.6), rgba(0,229,255,.6), rgba(77,124,255,.6),
+    rgba(177,77,255,.6), rgba(255,45,158,.6), rgba(255,45,85,.6));
+  filter:blur(8px);
+  opacity:.6;
+  animation:haloSpin 4.5s linear infinite;
+}
+
+.card:hover .halo,
+.card:focus-visible .halo{
+  opacity:1;
+}
+
+/* ============================================================
+   有了环绕 halo 之后，卡片自带的两条装饰线就重复了：
+   ::before 是顶部 1px 光条，::after 是底部 2px 的 RGB 流动条。
+   悬停时它们和 halo 一起亮，看起来像「卡片外面多出来两条线」。
+   两条都关掉，让 halo 成为唯一的悬停装饰。
+   ============================================================ */
+.card::before,
+.card::after{
+  display:none !important;
+}
+/* 键盘选中的那张卡（方向键移动）也要有 halo —— 代码里用的是 .is-active 类，
+   不是 :focus-visible（卡片是 div，不会真的获得 DOM 焦点）。 */
+.card.is-active .halo{
+  opacity:1;
+}

@@ -459,12 +459,9 @@ function currentList() {
   let list = DATA.apps;
   if (curGroup !== 'all') list = list.filter(a => a.group === curGroup);
   if (q) {
-    list = list.filter(a =>
-      a.name.toLowerCase().includes(q) ||
-      (a.file || '').toLowerCase().includes(q) ||
-      (a.target || '').toLowerCase().includes(q) ||
-      (a.rel || '').toLowerCase().includes(q)
-    );
+    // 只搜「屏幕上看到的那个名字」。之前还匹配 file / target / rel，
+    // 于是搜 we 会把 WeChat、WeMeet、POWERPNT.EXE 全捞出来 —— 名字里根本没有 we。
+    list = list.filter(a => (a.name || '').toLowerCase().includes(q));
   }
   return sortApps(list);
 }
@@ -769,6 +766,13 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (inSearch || $('#q').value) {
       $('#q').value = ''; $('#q').blur(); renderGrid(); return;
+    }
+    // 有键盘选中就先取消它 —— 第一次 Esc 只退出选中态，
+    // 不直接进「再按一次退出」的计时，否则手一抖就退出程序了。
+    if ($('#grid .card.is-active')) {
+      $$('#grid .card').forEach(c => c.classList.remove('is-active'));
+      curIdx = -1;
+      return;
     }
     const now = Date.now();
     if (now - escArm < 2200) { quit(); return; }

@@ -2,6 +2,55 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.8.2 — 卡片 halo 光晕、Esc 分段、搜索只认名字（2026-12-13）
+
+**① 悬停/选中的 RGB 环绕光晕**
+
+之前卡片悬停只有顶部一条单色光。现在整张卡四边一圈循环流动的 RGB 描边：
+
+- 外层 `.halo` 用 `padding:3px` 决定描边粗细，`mask-composite:exclude` 挖空中间，只留一圈
+- 内层 `.halo > b` 是一个 300% 尺寸、`border-radius:50%` 的圆，铺 `conic-gradient` 八色，`transform:rotate` 无限旋转
+- **旋转的是圆不是矩形**，所以卡片圆角从 0 调到 80 都不会让描边变形；圆角由外层的 `calc(var(--card-radius) + 4px)` 单独负责
+- 外面再叠一层同色 conic + `blur(8px)`、`opacity:.6`，让描边有发光厚度
+
+**为什么不用 conic-gradient 加 at-property 角度动画**：WebView2 对那条 CSS 规则支持不稳，一旦失效整条 conic-gradient 一起失效，表现是「什么都看不见」，或只剩卡片原本的顶部光条被误认成效果。
+
+**两个连带修正**：
+
+- `.card` 原本 `overflow:hidden`，会把 `inset:-4px` 的 halo 整条裁掉 → 改 `overflow:visible`，单独给 `.card .ico` 保留 `overflow:hidden`
+- 卡片自带 `::before`（顶部 1px 光条）和 `::after`（底部 2px RGB 流动条），现在和 halo 重复，两条都关掉
+
+**② 键盘选中也亮**：卡片是 `div`，键盘选择不会给 DOM 焦点，所以 `:focus-visible` 永远不成立。改为认 JS 维护的 `.is-active` 类。
+
+**③ Esc 三段式**
+
+```js
+if (e.key === 'Escape') {
+  if (inSearch || $('#q').value) { ...清空搜索; return; }
+  if ($('#grid .card.is-active')) { ...取消选中; return; }   // 新增
+  // 都没有才进「再按一次退出」的计时
+}
+```
+
+取消选中那一步**不碰 `escArm`**，所以不会启动退出计时——之前选中着卡片时按第一次 Esc 就开始计时，手一抖就退出了。
+
+**④ 搜索只匹配展示名称**
+
+原来匹配 `name` / `file` / `target` / `rel` 四个字段，搜 `we` 会捞出微信（WeChat.lnk）、腾讯会议（WeMeet.exe）、PowerPoint（POWERPNT.EXE）——名字里根本没有 we。现在只 `a.name`。
+
+**④ 的副作用（必须记一笔）**：改这一处时用脚本按行替换，锚点写的是 `list = list.filter(a =>`——但这一行在 `currentList()` 里**出现两次**，一次是分类过滤，一次是搜索过滤。脚本抓了第一个（分类过滤），把它整段换成了搜索过滤，结果变成：
+
+```js
+let list = DATA.apps;
+if (q) {                                    // ← 分类过滤整句消失
+  list = list.filter(a => a.name...);
+}
+```
+
+表现是**侧栏分类高亮会切换，但网格始终显示全部条目**（76 个）。`node --check` 语法通过，因为是合法的 JS，只是语义丢了。
+
+修法：把 `if (curGroup !== 'all') list = list.filter(a => a.group === curGroup);` 加回去。教训：按行替换前先打印命中的行号确认，同一段代码里重复出现的语句不能只靠文本锚点。
+
 ### v1.8.1 — 快捷键 S 聚焦搜索（2026-12-13）
 
 按 S 跳到搜索框并聚焦，与已有的 `/` 等价。守卫条件 `!inSearch` 保证在输入框里打 s 不会被吃掉。左下角快捷键提示补了一行。
