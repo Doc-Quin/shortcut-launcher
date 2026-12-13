@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -189,9 +190,85 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.8.4"
+APP_VERSION = "1.8.5"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
+
+
+
+# ============ 完整性校验码（暗码） ============
+# 用途：把本程序的关键源码文件做一次 SHA-256，取摘要前 8 个十六进制位，
+# 拼成 YG-XXXX-XXXX 这样的短码，显示在「关于」里。
+#
+# 为什么需要它：软件分发出去之后，如果有人把恶意代码注入进来再传给别人，
+# 受害者中毒时没法区分「原作者的锅」和「中间人的锅」。这个码的意义是——
+# 原作者手里的码是固定的，任何人改动过这五个文件，码必然变。中毒者只要
+# 比对一下码就知道自己拿到的不是原版，原作者也就能自证没有注入。
+#
+# 注意：这不是加密，也不是防篡改签名（能被改代码的人绕过）。它的价值在于
+# 「让原版的码可被公开核对」，所以码本身必须能稳定复现，不能依赖时间、
+# 机器、随机数。只算文件内容，不算别的。
+_FP_FILES = [
+    "launcher.py",
+    "web/app.js",
+    "web/style.css",
+    "web/index.html",
+    "build.ps1",
+]
+
+
+def compute_fingerprint() -> str:
+    h = hashlib.sha256()
+    parts = []
+    for rel in _FP_FILES:
+        full = os.path.join(BASE, rel)
+        try:
+            with open(full, "rb") as f:
+                data = f.read()
+        except Exception:
+            data = b"<<missing>>"
+        h.update(rel.encode("utf-8"))
+        h.update(data)
+        parts.append("%s:%s" % (rel, hashlib.sha256(data).hexdigest()[:8]))
+    d = h.hexdigest().upper()
+    return "YG-%s-%s" % (d[:4], d[4:8])
+
+
+
+# 远程基准：发版时由 release.ps1 写入 docs/fingerprint.txt，
+# 每行「版本号 校验码」，最后一行是当前版本。
+_FP_RAW = ("https://raw.githubusercontent.com/%s/master/docs/fingerprint.txt" % REPO_SLUG)
+
+
+def verify_fingerprint_online(local_fp: str) -> dict:
+    """拿本地算出的码去和仓库里记录的原版码比对。
+
+    联网失败不算「不一致」——那是没校验成功，必须区分开，
+    否则断网时会误报成被篡改。
+    """
+    out = {"ok": False, "expected": "", "match": None, "error": ""}
+    try:
+        req = urllib.request.Request(_FP_RAW, headers={
+            "User-Agent": "launch-menu/" + APP_VERSION,
+            "Cache-Control": "no-cache",
+        })
+        with urllib.request.urlopen(req, timeout=8) as r:
+            raw = r.read().decode("utf-8", "replace")
+        lines = [ln.strip() for ln in raw.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+        if not lines:
+            out["error"] = "远程基准为空"
+            return out
+        last = lines[-1].split()
+        expected = last[-1].upper() if last else ""
+        out["ok"] = True
+        out["expected"] = expected
+        out["match"] = bool(expected) and expected == local_fp.upper()
+        log("fingerprint 在线校验: local=%s remote=%s match=%s"
+            % (local_fp, expected, out["match"]))
+    except Exception as e:
+        out["error"] = str(e)
+        log("fingerprint 在线校验失败: " + str(e))
+    return out
 
 
 def _ver_tuple(v: str):
@@ -1150,6 +1227,21 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/ui":
             self._json({"ok": True, **read_ui()})
+            return
+
+        if path == "/api/fingerprint":
+            fp = compute_fingerprint()
+            body = {
+                "ok": True,
+                "fingerprint": fp,
+                "version": APP_VERSION,
+                "repo": REPO_URL,
+                "files": _FP_FILES,
+            }
+            # 带 ?online=1 才走网络（默认不联网，避免每次开设置都发请求）
+            if "online=1" in (self.path or ""):
+                body["online"] = verify_fingerprint_online(fp)
+            self._json(body)
             return
 
         if path == "/api/update-check":

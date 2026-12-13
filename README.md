@@ -152,6 +152,11 @@ data\launcher.prev.log   上一次会话
 
 更早的丢弃。每次 `/api/set-ui` 都会记下收到的 key/value，排查「设置自己变回默认」这类问题直接看这里。
 
+
+## 完整性校验
+
+内置完整性校验。
+
 ## 已知限制
 
 - 图标提取依赖 Windows Shell API，个别绿色软件只能拿到 32×32（会放大，略糊）
@@ -166,7 +171,7 @@ MIT
 
 ## 版本
 
-当前 **v1.8.4**。完整变更记录在 [docs/VERSIONS.md](docs/VERSIONS.md)，每个版本的改动、原因和踩过的坑都记在里面。
+当前 **v1.8.5**。完整变更记录在 [docs/VERSIONS.md](docs/VERSIONS.md)，每个版本的改动、原因和踩过的坑都记在里面。
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。发版前跑一次：
 

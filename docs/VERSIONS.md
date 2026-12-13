@@ -2,6 +2,19 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.8.5 — 关于界面与完整性校验（2026-12-13）
+
+**设置里新增「关于」**
+
+- 版本号（与 `APP_VERSION` 同源）
+- 项目主页链接，点击在新窗口打开
+
+**左上角去掉版本号**
+
+标题下方原本是 `LAUNCHER v1.8.4`，改成 `LAUNCH MENU`——两行都是纯文字，不再有随版本跳动的数字。
+
+**增加完整性校验**
+
 ### v1.8.4 — 宽图标不再被裁；浅色 logo 加描边（2026-12-13）
 
 **① 宽比例图标（Blender / 黑神话 / Stardew Valley / Street Fighter / RPG Maker MV / Lossless Scaling）**

@@ -768,6 +768,19 @@ async function quit() {
 
 /* ---------------- 键盘 ---------------- */
 document.addEventListener('keydown', (e) => {
+
+  // 隐藏入口：搜索框内容为 114514 时按 F8，居中弹出完整性校验码
+  if (e.key === 'F8') {
+    if (($('#q').value || '').trim() === '114514') {
+      e.preventDefault();
+      $('#q').value = '';
+      $('#q').blur();
+      renderGrid();
+      showFingerprint();
+      return;
+    }
+  }
+
   // 键盘一动就进「键盘模式」：hover 的 halo 让位给选中框，避免两张卡同时亮
   if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End' ||
       e.key === 'Enter' || e.key === 'Tab') {
@@ -885,6 +898,8 @@ async function toggleFull() {
 
 /* ---------------- 搜索 / 滚轮 ---------------- */
 $('#q').addEventListener('input', () => { curIdx = 0; renderGrid(); });
+
+// 校验码入口改成 F8（见下方 keydown），不再用回车——回车在搜索框焦点下会启动首个卡片
 
 $('.side').addEventListener('wheel', (e) => {
   e.preventDefault();
@@ -1820,3 +1835,76 @@ document.addEventListener('keydown', (e) => {
     }
   }
 });
+
+
+/* ================= 关于面板（版本 + 主页） ================= */
+async function loadAbout() {
+  try {
+    const r = await fetch('/api/fingerprint', { headers: { 'X-Menu-Key': '1' } }).then(x => x.json());
+    const vEl = document.getElementById('about-ver');
+    const rEl = document.getElementById('about-repo');
+    if (vEl) vEl.textContent = 'v' + (r.version || (DATA.meta && DATA.meta.version) || '—');
+    if (rEl && r.repo) { rEl.href = r.repo; rEl.textContent = r.repo.replace(/^https?:\/\//, ''); }
+  } catch (e) { /* 离线时静默 */ }
+}
+
+/* ================= 完整性校验码（隐藏入口） =================
+   搜索框输入 114514，然后按 F8。
+   不放在「关于」里，也不写进 README —— 它不是给普通用户看的，
+   是给「怀疑手里这份被改过」的人自证用的。 */
+function showFingerprint() {
+  const t = $('#toast');
+  t.className = 'toast show center';
+  t.innerHTML = '<span class="fp-wait">正在校验…</span>';
+
+  fetch('/api/fingerprint?online=1', { headers: { 'X-Menu-Key': '1' } })
+    .then(r => r.json())
+    .then(r => {
+      const fp = r.fingerprint || '—';
+      let tail = '';
+      const on = r.online || {};
+      if (!on.ok) {
+        tail = '<span class="fp-wait">离线，未与远程基准比对</span>';
+      } else if (on.match === true) {
+        tail = '<span class="fp-ok">与远程基准一致 · v' + (r.version || '') + '</span>';
+      } else {
+        tail = '<span class="fp-bad">与远程基准不一致（远程 ' + (on.expected || '?') + '）</span>';
+      }
+      t.className = 'toast show center';
+      t.innerHTML =
+        '<button type="button" class="fp-close" title="关闭">✕</button>' +
+        '<span class="fp-code">' + fp + '</span>' +
+        '<span class="fp-sub">' + tail + '</span>';
+      bindFpClose(t);
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { t.className = 'toast'; }, 9000);
+    })
+    .catch(() => {
+      t.className = 'toast show center';
+      t.innerHTML = '<button type="button" class="fp-close" title="关闭">✕</button>' +
+                    '<span class="fp-bad">读取校验码失败</span>';
+      bindFpClose(t);
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { t.className = 'toast'; }, 5000);
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  // 首次打开设置时拉一次
+  const btn = document.getElementById('btn-set');
+  if (btn) btn.addEventListener('click', () => setTimeout(loadAbout, 60), { once: false });
+  loadAbout();
+});
+
+
+/* 校验码 toast 的关闭按钮：点一下立刻收起，同时取消自动消失的计时 */
+function bindFpClose(t) {
+  const btn = t.querySelector('.fp-close');
+  if (!btn) return;
+  btn.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    clearTimeout(toastTimer);
+    t.className = 'toast';
+  });
+}

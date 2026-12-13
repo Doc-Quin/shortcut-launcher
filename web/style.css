@@ -2434,3 +2434,119 @@ body.kbd-mode .card.is-active[data-sel="key"] .halo{
 .card .ico img.wide{
   transform:scale(1.75) !important;
 }
+
+/* ===== 设置里「关于」区块 ===== */
+.about-row{
+  display:flex; align-items:baseline; gap:10px;
+  padding:7px 0;
+  border-bottom:1px dashed rgba(120,170,255,.10);
+  font-size:13px;
+}
+.about-row:last-of-type{ border-bottom:0; }
+.about-k{
+  flex:0 0 96px;
+  color:#8fa3bd;
+  letter-spacing:.4px;
+}
+.about-row b{
+  color:#dbe7f7;
+  font-weight:700;
+  letter-spacing:.5px;
+}
+.about-row a{
+  color:#6ec8ff;
+  text-decoration:none;
+  word-break:break-all;
+}
+.about-row a:hover{ text-decoration:underline; }
+.about-row code{
+  font-family:Consolas,monospace;
+  font-size:13px;
+  color:#7ef7c8;
+  letter-spacing:1.2px;
+  background:rgba(0,0,0,.28);
+  padding:2px 8px;
+  border-radius:5px;
+  user-select:all;
+}
+.about-note{
+  margin-top:8px;
+  font-size:11.5px; line-height:1.6;
+  color:#7d8ea6;
+}
+
+/* 左上角不再有版本号，副标题靠左对齐更干净 */
+.titles .sub{
+  letter-spacing:2.4px;
+  font-weight:700;
+}
+
+
+/* ===== 居中 toast（校验码这种需要「一眼看清」的提示用） ===== */
+.toast.center{
+  left:50% !important;
+  top:50% !important;
+  right:auto !important;
+  bottom:auto !important;
+  transform:translate(-50%,-50%) scale(.96) !important;
+  max-width:min(620px,72vw) !important;
+  padding:22px 28px 22px 30px !important;
+  font-size:15px !important;
+  line-height:1.8 !important;
+  text-align:center;
+  border-radius:14px;
+  border:1px solid rgba(126,247,200,.35) !important;
+  box-shadow:
+    0 26px 70px -18px #000,
+    0 0 46px -10px rgba(126,247,200,.35) !important;
+}
+.toast.center.show{
+  transform:translate(-50%,-50%) scale(1) !important;
+}
+.toast.center .fp-code{
+  display:block;
+  margin:10px 0 6px;
+  font:700 26px/1.2 "Consolas",monospace;
+  letter-spacing:3.4px;
+  color:#7ef7c8;
+  text-shadow:0 0 18px rgba(126,247,200,.45);
+  user-select:all;
+}
+.toast.center .fp-sub{
+  display:block;
+  margin-top:8px;
+  font-size:12px;
+  line-height:1.7;
+  color:#8fa3bd;
+  letter-spacing:.2px;
+}
+.toast.center .fp-ok{ color:#7ef7c8; }
+.toast.center .fp-bad{ color:#ff8a9e; }
+.toast.center .fp-wait{ color:#ffd166; }
+
+
+/* 居中 toast 的关闭按钮 —— 这个 toast 要能手动收起，
+   所以它的容器必须接收鼠标事件（普通 toast 是 pointer-events:none）。 */
+.toast.center{
+  pointer-events:auto !important;
+  padding-right:52px !important;   /* 给右上角的 × 留位置 */
+}
+.toast.center .fp-close{
+  position:absolute;
+  right:10px; top:10px;
+  width:28px; height:28px;
+  display:grid; place-items:center;
+  border:0; border-radius:8px;
+  background:rgba(255,255,255,.06);
+  color:#9fb2c9;
+  font:400 16px/1 "Microsoft YaHei UI",sans-serif;
+  cursor:pointer;
+  transition:background .15s, color .15s;
+}
+.toast.center .fp-close:hover{
+  background:rgba(255,90,120,.18);
+  color:#ffd0d8;
+}
+.toast.center .fp-close:active{
+  transform:scale(.94);
+}
