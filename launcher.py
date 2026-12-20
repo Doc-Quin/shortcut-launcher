@@ -51,7 +51,7 @@ ICONS = os.path.join(DATA, "icons")
 APPS_JSON = os.path.join(DATA, "apps.json")
 LOG = os.path.join(DATA, "launcher.log")
 
-STATE = {"apps": [], "scanning": False, "scan_ok": None, "scan_err": "", "scan_count": 0, "root": "", "root_invalid": False, "builtAt": "", "port": 0, "edge": None, "shutting": False}
+STATE = {"apps": [], "scanning": False, "scan_ok": None, "scan_err": "", "scan_count": 0, "root": "", "root_invalid": False, "builtAt": "", "port": 0, "edge": None, "shutting": False, "hwnd": 0}
 LCK = threading.Lock()
 
 # 界面设置（背景图等）单独存，不跟 apps.json 混
@@ -116,6 +116,84 @@ $owner.Close()
     except Exception:
         log("pick_folder failed:\n" + traceback.format_exc())
         return ""
+
+MUSIC_DIR = os.path.join(WEB, "music")
+MUSIC_DEF = os.path.join(MUSIC_DIR, "I Really Want to Stay At Your House.mp3")
+MUSIC_EXT = (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac")
+MUSIC_MIME = {
+    ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac",
+}
+
+
+def _audio_ok(p: str) -> bool:
+    return bool(p) and os.path.isfile(p) and os.path.splitext(p)[1].lower() in MUSIC_EXT
+
+
+def music_meta(p: str) -> dict:
+    """实际会播放的曲目：p 可用就用它；否则回退内置曲目；内置也没有就空。"""
+    p = (p or "").strip()
+    if p and _audio_ok(p):
+        return {"ok": True, "builtin": False, "fallback": False, "path": p,
+                "name": os.path.splitext(os.path.basename(p))[0],
+                "url": "/api/music?path=" + urllib.parse.quote(p, safe="")}
+    if _audio_ok(MUSIC_DEF):
+        return {"ok": True, "builtin": True, "fallback": bool(p), "path": "",
+                "name": os.path.splitext(os.path.basename(MUSIC_DEF))[0],
+                "url": "/music/" + urllib.parse.quote(os.path.basename(MUSIC_DEF))}
+    return {"ok": False, "builtin": False, "fallback": bool(p), "path": "",
+            "name": "", "url": ""}
+
+
+def pick_music_dialog() -> str:
+    """弹文件选择框挑一首音乐（TopMost 用 owner 表单，做法同 pick_folder_dialog）。"""
+    log("pick_music: 准备弹框")
+    tmp = os.path.join(DATA, "_pick_music.ps1")
+    ps = r'''
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+
+$owner = New-Object System.Windows.Forms.Form
+$owner.Text = 'pick'
+$owner.FormBorderStyle = 'None'
+$owner.ShowInTaskbar = $false
+$owner.TopMost = $true
+$owner.StartPosition = 'CenterScreen'
+$owner.Size = New-Object System.Drawing.Size(2, 2)
+$owner.Opacity = 0.01
+$owner.Show()
+$owner.Activate()
+
+$d = New-Object System.Windows.Forms.OpenFileDialog
+$d.Title = '选择音乐文件'
+$d.Filter = '音频文件 (*.mp3;*.wav;*.m4a;*.ogg;*.flac;*.aac)|*.mp3;*.wav;*.m4a;*.ogg;*.flac;*.aac|所有文件 (*.*)|*.*'
+$d.Multiselect = $false
+$r = $d.ShowDialog($owner)
+if ($r -eq [System.Windows.Forms.DialogResult]::OK) {
+    [Console]::Out.Write($d.FileName)
+}
+$owner.Close()
+'''
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        with open(tmp, "w", encoding="utf-8-sig") as f:
+            f.write(ps)
+        r = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NoLogo", "-STA", "-ExecutionPolicy", "Bypass", "-File", tmp],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=300,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        got = _decode_out(r.stdout).strip()
+        log("pick_music: 返回 " + (got or "(空/取消)"))
+        return got
+    except Exception:
+        log("pick_music failed:\n" + traceback.format_exc())
+        return ""
+
 
 def run_build_at(root: str) -> tuple[bool, str]:
     """按指定根目录重跑 build.ps1"""
@@ -190,7 +268,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.8.5"
+APP_VERSION = "1.8.6"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -796,6 +874,40 @@ def launch(app: dict) -> tuple[bool, str]:
         return False, "启动失败：%s\n\n可以直接双击源快捷方式确认：\n%s" % (e, path)
 
 
+def launch_admin(app: dict) -> tuple[bool, str]:
+    """以管理员身份启动：ShellExecuteW 的 runas 动词，会弹 UAC 确认。"""
+    path = app.get("path") or ""
+    if not path or not os.path.exists(path):
+        return False, "快捷方式已不存在：" + path
+    if app.get("missing"):
+        target = app.get("target") or ""
+        return False, "目标程序已不存在：\n" + target
+
+    url = url_of_shortcut(app)
+    target = url or path
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        shell32 = ctypes.windll.shell32
+        shell32.ShellExecuteW.restype = ctypes.c_void_p
+        shell32.ShellExecuteW.argtypes = [
+            wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
+            wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int,
+        ]
+        r = shell32.ShellExecuteW(None, "runas", target, None, None, 1)
+        code = int(r) if r is not None else 0
+        if code <= 32:
+            if code == 1223:
+                return False, "已取消管理员授权"
+            return False, "以管理员身份启动失败（错误代码 %s）" % code
+        log("管理员启动: " + app.get("name", "?") + "  ->  " + target)
+        return True, target
+    except Exception as e:
+        log("管理员启动失败 %s:\n%s" % (app.get("name"), traceback.format_exc()))
+        return False, "以管理员身份启动失败：%s" % e
+
+
 # ---------------------------------------------------------------- Edge
 EDGE_PATHS = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -832,6 +944,35 @@ def _shell_mode() -> str:
         return "edge"
 
 
+def _own_windows():
+    """枚举本进程所有标题为「启动菜单」的顶层窗口。
+
+    注意：Explorer 的任务栏也会建一个叫「启动菜单」的窗口（属于 explorer.exe），
+    FindWindowW(None, "启动菜单") 可能先撞到它，必须按进程 ID 过滤。
+    """
+    try:
+        import ctypes as C
+        from ctypes import wintypes
+        u = C.windll.user32
+        CB = C.WINFUNCTYPE(C.c_bool, wintypes.HWND, wintypes.LPARAM)
+        found = []
+
+        def cb(h, _l):
+            buf = C.create_unicode_buffer(256)
+            u.GetWindowTextW(h, buf, 256)
+            if buf.value == "启动菜单":
+                pid = wintypes.DWORD(0)
+                u.GetWindowThreadProcessId(h, C.byref(pid))
+                if pid.value == os.getpid():
+                    found.append(int(h))
+            return True
+
+        u.EnumWindows(CB(cb), 0)
+        return found
+    except Exception:
+        return []
+
+
 def _apply_app_icon():
     """把任务栏和窗口标题栏的图标换成程序自己的 icon.ico。
 
@@ -861,30 +1002,35 @@ def _apply_app_icon():
     LR_LOADFROMFILE, LR_DEFAULTSIZE = 0x0010, 0x0040
 
     import time as _t
+    hwnd = 0
     for _ in range(120):        # 最多等 6 秒
-        hwnd = C.windll.user32.FindWindowW(None, "启动菜单")
-        if hwnd:
-            for size, which in ((32, ICON_BIG), (16, ICON_SMALL)):
-                h = C.windll.user32.LoadImageW(
-                    None, ico, IMAGE_ICON, size, size, LR_LOADFROMFILE
-                )
-                if not h:
-                    h = C.windll.user32.LoadImageW(
-                        None, ico, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE
-                    )
-                if h:
-                    C.windll.user32.SendMessageW(hwnd, WM_SETICON, which, h)
-                    # 任务栏按钮读的是窗口类图标（GCLP_HICON / GCLP_HICONSM），
-                    # 只设 WM_SETICON 动不到它，任务栏会一直显示 python.exe 的图标。
-                    try:
-                        slot = -14 if which == 1 else -34
-                        C.windll.user32.SetClassLongPtrW(hwnd, slot, h)
-                    except Exception:
-                        pass
-            log("窗口图标已设为 icon.ico")
-            return
+        ws = _own_windows()
+        if ws:
+            hwnd = ws[0]
+            STATE["hwnd"] = hwnd
+            break
         _t.sleep(0.05)
-    log("没等到窗口句柄，图标未设置")
+    if not hwnd:
+        log("没等到窗口句柄，图标未设置")
+        return
+    for size, which in ((32, ICON_BIG), (16, ICON_SMALL)):
+        h = C.windll.user32.LoadImageW(
+            None, ico, IMAGE_ICON, size, size, LR_LOADFROMFILE
+        )
+        if not h:
+            h = C.windll.user32.LoadImageW(
+                None, ico, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE
+            )
+        if h:
+            C.windll.user32.SendMessageW(hwnd, WM_SETICON, which, h)
+            # 任务栏按钮读的是窗口类图标（GCLP_HICON / GCLP_HICONSM），
+            # 只设 WM_SETICON 动不到它，任务栏会一直显示 python.exe 的图标。
+            try:
+                slot = -14 if which == 1 else -34
+                C.windll.user32.SetClassLongPtrW(hwnd, slot, h)
+            except Exception:
+                pass
+    log("窗口图标已设为 icon.ico")
 
 
 
@@ -1116,6 +1262,102 @@ def is_our_launcher(port: int):
         return False, ""
 
 
+def _any_menu_window() -> int:
+    """兜底：Edge 模式（MENU_SHELL=edge）的窗口属于 msedge.exe，不是本进程；
+    这里在全部可见顶层窗口里找标题为「启动菜单」的那个。"""
+    try:
+        import ctypes as C
+        from ctypes import wintypes
+        u = C.windll.user32
+        CB = C.WINFUNCTYPE(C.c_bool, wintypes.HWND, wintypes.LPARAM)
+        found = []
+
+        def cb(h, _l):
+            if not u.IsWindowVisible(h):
+                return True
+            buf = C.create_unicode_buffer(256)
+            u.GetWindowTextW(h, buf, 256)
+            if buf.value == "启动菜单":
+                found.append(int(h))
+            return True
+
+        u.EnumWindows(CB(cb), 0)
+        return found[0] if found else 0
+    except Exception:
+        return 0
+
+
+def _window_hwnd() -> int:
+    """本进程主窗口的句柄（找不到返回 0）。"""
+    try:
+        import ctypes as C
+        u = C.windll.user32
+        h = int(STATE.get("hwnd") or 0)
+        if h and u.IsWindow(h):
+            return h
+        ws = _own_windows()
+        if ws:
+            return ws[0]
+        return _any_menu_window()
+    except Exception:
+        return 0
+
+
+def bring_to_front() -> bool:
+    """把本进程的窗口还原并提到最前（第二个实例来敲门时调用）。"""
+    try:
+        import ctypes as C
+        u = C.windll.user32
+        h = _window_hwnd()
+        if not h:
+            return False
+        # 优先走 pywebview 的 window.restore()：它在 UI 线程上把 WinForms
+        # 的 WindowState 设回 Normal，窗口状态与 WebView2 的画面状态是同步的。
+        # 只用裸 ShowWindow(SW_RESTORE) 虽然也能把窗口亮出来，但 WinForms
+        # 那边还认为自己是 Minimized，WebView2 恢复后常常停在黑屏，
+        # 得再手动最小化/还原一次才重新绘出来。
+        w = getattr(_JS_API, "_win", None)
+        restored_by_webview = False
+        if w is not None:
+            try:
+                w.restore()
+                restored_by_webview = True
+            except Exception as e:
+                log("window.restore 失败: " + str(e))
+        if not restored_by_webview:
+            if u.IsIconic(h):
+                u.ShowWindow(h, 9)   # SW_RESTORE
+            else:
+                u.ShowWindow(h, 5)   # SW_SHOW
+        # 后台进程直接 SetForegroundWindow 会被 Windows 忽略：
+        # 先敲一下 Alt 再设就能生效（老牌 trick）
+        u.keybd_event(0x12, 0, 0, 0)
+        u.keybd_event(0x12, 0, 2, 0)
+        u.SetForegroundWindow(h)
+        return True
+    except Exception as e:
+        log("bring_to_front 失败: " + str(e))
+        return False
+
+
+def activate_existing(port: int) -> bool:
+    """请求已有实例把它自己的窗口提到最前。"""
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            "http://127.0.0.1:%d/api/activate" % port,
+            data=b"{}",
+            headers={"Content-Type": "application/json", "X-Menu-Key": "1"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=2) as r:
+            raw = r.read(200)
+        data = json.loads(raw.decode("utf-8", "replace") or "{}")
+        return bool(data.get("ok"))
+    except Exception:
+        return False
+
+
 # ---------------------------------------------------------------- HTTP
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -1127,6 +1369,12 @@ MIME = {
     ".svg": "image/svg+xml",
     ".ico": "image/x-icon",
     ".woff2": "font/woff2",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
 }
 
 
@@ -1182,11 +1430,62 @@ class Handler(BaseHTTPRequestHandler):
             body = f.read()
         self._send(200, body, MIME.get(ext, "application/octet-stream"), cache)
 
+    def _serve_music(self, p: str) -> None:
+        full = p if (p and os.path.isfile(p)) else MUSIC_DEF
+        if not _audio_ok(full):
+            self._json({"ok": False, "error": "音乐文件不存在"}, 404)
+            return
+        size = os.path.getsize(full)
+        ctype = MUSIC_MIME.get(os.path.splitext(full)[1].lower(), "application/octet-stream")
+        rng = self.headers.get("Range")
+        start, end = 0, size - 1
+        partial = False
+        if rng and rng.startswith("bytes="):
+            try:
+                part = rng[6:].split(",")[0].strip()
+                a, _, b = part.partition("-")
+                if a == "":
+                    n = int(b)
+                    start = max(0, size - n); end = size - 1
+                else:
+                    start = int(a)
+                    end = int(b) if b else size - 1
+                end = min(end, size - 1)
+                if start > end or start >= size:
+                    self.send_response(416)
+                    self.send_header("Content-Range", "bytes */%d" % size)
+                    self.end_headers()
+                    return
+                partial = True
+            except Exception:
+                start, end = 0, size - 1
+        length = end - start + 1
+        self.send_response(206 if partial else 200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        if partial:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.end_headers()
+        try:
+            with open(full, "rb") as f:
+                f.seek(start)
+                left = length
+                while left > 0:
+                    chunk = f.read(min(65536, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     # --- routes
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         if path == "/api/ping":
-            self._json({"app": "launch-menu", "port": STATE["port"], "base": BASE})
+            self._json({"app": "launch-menu", "port": STATE["port"], "base": BASE, "pid": os.getpid()})
             return
         if path == "/api/apps":
             maybe_reload()
@@ -1258,6 +1557,22 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "path": pick_folder_dialog()})
             return
 
+        if path == "/api/pick-music":
+            self._json({"ok": True, "path": pick_music_dialog()})
+            return
+
+        if path == "/api/music-meta":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            mp = (qs.get("path") or [""])[0]
+            self._json(music_meta(mp))
+            return
+
+        if path == "/api/music":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            mp = (qs.get("path") or [""])[0]
+            self._serve_music(mp)
+            return
+
         if path.startswith("/backgrounds/"):
             name = os.path.basename(path[len("/backgrounds/"):])
             fp = os.path.join(UI_BG_DIR, name)
@@ -1286,6 +1601,10 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw.decode("utf-8") or "{}")
         except Exception:
             body = {}
+
+        if path == "/api/activate":
+            self._json({"ok": bool(bring_to_front())})
+            return
 
         if path == "/api/upload-bg":
             import base64, hashlib
@@ -1367,6 +1686,25 @@ class Handler(BaseHTTPRequestHandler):
             STATE["launch_baseline"] = before_names
             STATE["launch_at"] = time.time()
             if ok:
+                self._json({"ok": True, "info": info, "exe": exe, "already": False})
+            else:
+                self._json({"ok": False, "error": info})
+            return
+
+        if path == "/api/launch-admin":
+            aid = body.get("id") or ""
+            with LCK:
+                app = next((a for a in STATE["apps"] if a.get("id") == aid), None)
+            if not app:
+                self._json({"ok": False, "error": "没有这个条目"}, 404)
+                return
+            exe = target_exe(app)
+            # 和 /api/launch 一样先取进程快照；UAC 放行后目标进程才会出现，靠差值/进程名检测打勾
+            before_names = proc_names()
+            ok, info = launch_admin(app)
+            if ok:
+                STATE["launch_baseline"] = before_names
+                STATE["launch_at"] = time.time()
                 self._json({"ok": True, "info": info, "exe": exe, "already": False})
             else:
                 self._json({"ok": False, "error": info})
@@ -1467,6 +1805,22 @@ def main() -> None:
     except Exception:
         pass
     os.makedirs(DATA, exist_ok=True)
+
+    # 单实例：已有本目录的实例在跑 → 把它的窗口呼出来，自己直接退出。
+    # 必须在 rotate_log 之前判断 —— 否则第二进程会把正在写的日志轮转走。
+    _base0 = int(os.environ.get("MENU_PORT") or 47823)
+    for _p in range(_base0, _base0 + 40):
+        # 不能遇到空端口就停：已有实例可能因为前一个端口被占（TIME_WAIT /
+        # 别的程序占着）而落在后面的端口上（47824…），跳过它就会又起一个窗口。
+        if port_free(_p):
+            continue
+        _same, _theirs = is_our_launcher(_p)
+        if _same:
+            log("本目录的实例已在 %d，呼出原窗口" % _p)
+            if not activate_existing(_p):
+                log("已有实例在 %d，但呼出失败" % _p)
+            return
+
     rotate_log()          # 上一次的日志归档为 launcher.prev.log，更早的丢弃
     log("=" * 60)
     log("启动器进程 PID=%d" % os.getpid())
@@ -1485,8 +1839,8 @@ def main() -> None:
             break
         same, theirs = is_our_launcher(p)
         if same:
-            log("本目录的实例已在 %d，直接开窗口" % p)
-            open_window(p)
+            log("本目录的实例已在 %d，呼出原窗口" % p)
+            activate_existing(p)
             return
         if theirs:
             # 端口被「另一个目录的启动菜单」占着——绝不能复用，换下一个端口起自己

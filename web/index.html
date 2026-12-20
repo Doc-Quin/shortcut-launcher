@@ -109,6 +109,16 @@ window.onerror = function (m, src, line) {
     <div id="clock-date">----</div>
   </div>
 
+  <div class="nowplaying" id="nowplaying" hidden>
+    <button class="np-btn" id="np-toggle" type="button" title="播放 / 暂停">
+      <i class="np-halo" aria-hidden="true"><b></b></i>
+      <svg class="np-ico np-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+      <svg class="np-ico np-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+    </button>
+    <span class="np-name" id="np-name"></span>
+    <canvas class="np-wave" id="np-wave" aria-hidden="true" hidden></canvas>
+  </div>
+
   <a id="update-tip" class="update-tip" hidden href="#" target="_blank" rel="noopener">
     <span class="update-tip-dot"></span>
     <span class="update-tip-text">有新版本</span>
@@ -156,13 +166,20 @@ window.onerror = function (m, src, line) {
   <div class="sel" id="selPath">选择一个程序</div>
   <div class="keys">
     <span><kbd>↑↓←→</kbd> 选择</span>
-    <span><kbd>Enter</kbd> 启动</span>
-    <span><kbd>右键</kbd> 定位文件</span>
-    <span><kbd>Esc</kbd> 退出</span>
+    <span><kbd>Enter</kbd> 确认</span>
+    <span><kbd>右键</kbd> 菜单</span>
+    <span><kbd>Esc</kbd> 关闭</span>
   </div>
 </footer>
 
 <div class="toast" id="toast"></div>
+
+<div id="ctxMenu" hidden role="menu" class="ctx-box">
+  <i class="ctx-halo" aria-hidden="true"><b></b></i>
+  <button class="ctx-item" type="button" role="menuitem" data-act="open">打开</button>
+  <button class="ctx-item" type="button" role="menuitem" data-act="admin">以管理员身份启动</button>
+  <button class="ctx-item" type="button" role="menuitem" data-act="folder">在资源管理器里打开</button>
+</div>
 
 <template id="cardTpl">
   <button class="card" type="button">
@@ -188,6 +205,14 @@ window.onerror = function (m, src, line) {
   <linearGradient id="spinGrad" x1="0" y1="0" x2="1" y2="1">
     <stop offset="0" stop-color="#ff2d55"/><stop offset="0.33" stop-color="#ffe600"/>
     <stop offset="0.66" stop-color="#00e5ff"/><stop offset="1" stop-color="#b14dff"/>
+  </linearGradient>
+  <linearGradient id="coolGrad" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#ff2d55"/>
+    <stop offset="0.3" stop-color="#ffe600"/>
+    <stop offset="0.55" stop-color="#37ff6b"/>
+    <stop offset="0.8" stop-color="#00e5ff"/>
+    <stop offset="1" stop-color="#b14dff"/>
+    <animateTransform attributeName="gradientTransform" type="rotate" from="0 0.5 0.5" to="360 0.5 0.5" dur="4s" repeatCount="indefinite"/>
   </linearGradient>
 </defs></svg>
 <div class="sheet-mask" id="sheet-mask" hidden>
@@ -260,6 +285,51 @@ window.onerror = function (m, src, line) {
       </section>
 
       <section class="sblock">
+        <div class="sbtitle">侧边栏</div>
+        <div class="srow">
+          <label for="side-alpha">透明度</label>
+          <input type="range" id="side-alpha" min="0" max="100" step="5" value="0">
+          <input type="number" class="sval-input" id="side-alpha-v" min="0" max="100" step="5" value="0">
+        </div>
+        <div class="srow">
+          <label for="side-blur">模糊</label>
+          <input type="range" id="side-blur" min="0" max="20" step="1" value="0">
+          <input type="number" class="sval-input" id="side-blur-v" min="0" max="20" step="1" value="0">
+        </div>
+        <div class="bghint">透明度 100% = 完全透出背景；模糊 = 侧边栏自己的毛玻璃</div>
+      </section>
+
+            <section class="sblock">
+        <div class="sbtitle">菜单框</div>
+
+                <div class="srow">
+          <label for="ctx-alpha">透明度</label>
+          <input type="range" id="ctx-alpha" min="0" max="100" step="5" value="8">
+          <input type="number" class="sval-input" id="ctx-alpha-v" min="0" max="100" step="5" value="8">
+        </div>
+        <div class="srow">
+          <label for="ctx-blur">模糊</label>
+          <input type="range" id="ctx-blur" min="0" max="20" step="1" value="10">
+          <input type="number" class="sval-input" id="ctx-blur-v" min="0" max="20" step="1" value="10">
+        </div>
+        <div class="srow">
+          <label for="ctx-radius">圆角</label>
+          <input type="range" id="ctx-radius" min="0" max="80" step="1" value="14">
+          <input type="number" class="sval-input" id="ctx-radius-v" min="0" max="80" step="1" value="14">
+        </div>
+        <div class="bghint">透明度 100% = 完全透出；尺寸跟随卡片尺寸比例</div>
+
+        <div class="ctx-demo">
+          <div class="ctx-demo-box ctx-box">
+            <i class="ctx-halo" aria-hidden="true"><b></b></i>
+            <span class="ctx-item on">打开</span>
+            <span class="ctx-item">以管理员身份启动</span>
+            <span class="ctx-item">在资源管理器里打开</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="sblock">
         <div class="sbtitle">程序文件夹</div>
         <div class="srow" style="gap:10px;">
           <input type="text" id="root-path" class="path-input" placeholder="尚未挂载 —— 点右侧按钮选择，或直接粘贴路径后回车">
@@ -309,6 +379,85 @@ window.onerror = function (m, src, line) {
         </div>
       </section>
 
+
+      <section class="sblock">
+        <div class="sbtitle">语言</div>
+        <div class="seg" id="seg-lang">
+          <button type="button" data-lang="zh">中文</button>
+          <button type="button" data-lang="en">English</button>
+        </div>
+      </section>
+
+      <section class="sblock">
+        <div class="sbtitle">彩蛋</div>
+        <div class="srow togrow">
+          <label for="opt-cool">超级酷炫！</label>
+          <label class="switch">
+            <input type="checkbox" id="opt-cool">
+            <span class="knob"></span>
+          </label>
+          <span class="bghint" style="margin:0 0 0 10px;">开启后全局文字 RGB 流光加粗</span>
+        </div>
+      </section>
+
+      <section class="sblock">
+        <div class="srow togrow">
+          <label for="music-toggle">音乐</label>
+          <label class="switch">
+            <input type="checkbox" id="music-toggle">
+            <span class="knob"></span>
+          </label>
+          <span class="bghint" style="margin:0 0 0 10px;">背景音乐开关（默认关闭）</span>
+        </div>
+        <div class="srow">
+          <label for="music-vol">音量</label>
+          <input type="range" id="music-vol" min="0" max="100" step="1" value="60">
+          <input type="number" class="sval-input" id="music-vol-v" min="0" max="100" step="1" value="60">
+        </div>
+        <div class="srow" style="gap:10px;">
+          <input type="text" id="music-path" class="path-input" placeholder="默认曲目（内置）或粘贴音乐文件路径后回车">
+          <button class="sbtn" id="music-pick" style="flex:0 0 auto;min-width:104px;">选择…</button>
+          <button class="sbtn ghost" id="music-default" style="flex:0 0 auto;">默认</button>
+        </div>
+        <div class="bghint">音量实时生效、播放中可调；路径栏可手动输入，或点「选择…」浏览音乐文件</div>
+        <div class="srow togrow">
+          <label for="opt-wave">波形</label>
+          <label class="switch">
+            <input type="checkbox" id="opt-wave" checked>
+            <span class="knob"></span>
+          </label>
+          <span class="bghint" style="margin:0 0 0 10px;">播放时显示音频波形</span>
+        </div>
+        <div class="srow">
+          <label for="music-sens">灵敏度</label>
+          <input type="range" id="music-sens" min="20" max="300" step="5" value="100">
+          <input type="number" class="sval-input" id="music-sens-v" min="20" max="300" step="5" value="100">
+        </div>
+        <div class="srow">
+          <label for="music-bars">波形条数</label>
+          <input type="range" id="music-bars" min="8" max="64" step="1" value="24">
+          <input type="number" class="sval-input" id="music-bars-v" min="8" max="64" step="1" value="24">
+        </div>
+        <div class="srow togrow">
+          <label for="opt-wave-rgb">波形RGB</label>
+          <label class="switch">
+            <input type="checkbox" id="opt-wave-rgb">
+            <span class="knob"></span>
+          </label>
+          <span class="bghint" style="margin:0 0 0 10px;">开启后波形为 RGB 流光；超级酷炫开启时自动跟随</span>
+        </div>
+        <div class="ctx-demo wave-demo" id="wave-demo">
+          <canvas id="wave-demo-cv" aria-hidden="true"></canvas>
+        </div>
+      </section>
+
+      <section class="sblock">
+        <div class="sbtitle">重置</div>
+        <div class="oprow">
+          <button class="sbtn ghost" id="op-reset">恢复默认设置</button>
+        </div>
+        <div class="bghint">把全部设置恢复到默认值（背景、样式、语言、音乐等）</div>
+      </section>
 
       <section class="sblock">
         <div class="sbtitle">关于</div>

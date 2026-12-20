@@ -70,6 +70,806 @@ function weekSvg(dow) {
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
+/* ================= 多语言（中文 / English） ================= */
+const LANG_KEY = 'startmenu.lang.v1';
+const COOL_KEY = 'startmenu.cool.v1';
+let _lang = 'zh';
+try { _lang = localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'zh'; } catch (e) {}
+
+/* 中文字符串 → 英文。静态文案与动态文案（toast 等）都查这张表；
+   带变量的写成模板串，用 trf('…{x}…', {x: …})。 */
+const EN = {
+  '启动菜单': 'Launch Menu',
+  '右键': 'Right-click',
+  '音乐': 'Music',
+  '音量': 'Volume',
+  '灵敏度': 'Sensitivity',
+  '波形': 'Waveform',
+  '波形条数': 'Waveform bars',
+  '波形RGB': 'Waveform RGB',
+  '播放时显示音频波形': 'Show audio waveform while playing',
+  '开启后波形为 RGB 流光；超级酷炫开启时自动跟随': 'Rainbow waveform when on; follows Cool mode automatically',
+  '选择…': 'Choose…',
+  '默认': 'Default',
+  '重置': 'Reset',
+  '恢复默认设置': 'Restore default settings',
+  '把全部设置恢复到默认值（背景、样式、语言、音乐等）': 'Resets all settings to defaults (background, styles, language, music, …)',
+  '背景音乐开关（默认关闭）': 'Background music (off by default)',
+  '音量实时生效、播放中可调；路径栏可手动输入，或点「选择…」浏览音乐文件': 'Volume applies live while playing; type a path or pick a music file with Choose…',
+  '默认曲目（内置），或粘贴音乐文件路径后回车': 'Built-in track, or paste a music file path then press Enter',
+  '找不到该路径，已回退内置曲目（粘贴新路径后回车）': 'Path not found — fell back to the built-in track (paste a new path and press Enter)',
+  '没有内置曲目 —— 请选择或粘贴音乐文件路径': 'No built-in track — choose or paste a music file path',
+  '播放 / 暂停': 'Play / Pause',
+  '音乐文件读取失败，请检查路径': 'Unable to read the music file — check the path',
+  '恢复默认设置？\n所有设置（背景、样式、语言、音乐等）都会回到默认值。': 'Restore default settings?\nAll settings (background, styles, language, music, …) will go back to defaults.',
+  '正在载入启动菜单…': 'Loading launch menu…',
+  '搜索程序…': 'Search programs…',
+  '有新版本': 'New version',
+  '设置': 'Settings',
+  '最大化 / 还原': 'Maximize / Restore',
+  '关闭': 'Close',
+  '收起 / 展开侧栏': 'Collapse / expand sidebar',
+  '全屏': 'Fullscreen',
+  '换分类': 'Category',
+  '搜索': 'Search',
+  '全部': 'All',
+  '没有匹配的程序': 'No matching programs',
+  '选择一个程序': 'Select a program',
+  '选择': 'Select',
+  '确认': 'Confirm',
+  '菜单': 'Menu',
+  '打开': 'Open',
+  '以管理员身份启动': 'Run as administrator',
+  '在资源管理器里打开': 'Open in File Explorer',
+  '目标缺失': 'Target missing',
+  '背景图片': 'Background',
+  '默认深色': 'Default dark',
+  '选择图片…': 'Choose image…',
+  '恢复默认': 'Restore default',
+  '支持 png / jpg / webp，建议 2560×1440': 'Supports png / jpg / webp; 2560×1440 recommended',
+  '透明度 100% = 图片原样；越低，背景色遮得越浓': '100% = original image; lower = denser background shade',
+  '深色风格 · 电竞霓虹': 'Dark · Neon esports',
+  '浅色风格 · 森林湖泊': 'Light · Forest lake',
+  '二次元': 'Anime',
+  '纯色渐变': 'Gradient',
+  '自定义壁纸': 'Custom wallpaper',
+  '透明度': 'Opacity',
+  '模糊': 'Blur',
+  '圆角': 'Radius',
+  '卡片背景': 'Card background',
+  '名称': 'Name',
+  '关闭后只显示图标，图标按卡片比例放大居中': 'Show icons only; icons scale up centered',
+  '透明度 100% = 卡片完全透出背景（边框也一起消失）；模糊 = 卡片自己的毛玻璃': '100% = fully transparent (border too); Blur = the card\'s own frosted glass',
+  '尺寸': 'Size',
+  '侧边栏': 'Sidebar',
+  '透明度 100% = 完全透出背景；模糊 = 侧边栏自己的毛玻璃': '100% = fully transparent background; Blur = the sidebar\'s own frosted glass',
+  '菜单框': 'Context menu',
+  '透明度 100% = 完全透出；尺寸跟随卡片尺寸比例': '100% = fully transparent; scales with card size',
+  '程序文件夹': 'Program folder',
+  '尚未挂载 —— 点右侧按钮选择，或直接粘贴路径后回车': 'Not mounted — pick with the button, or paste a path and press Enter',
+  '挂载快捷方式集合…': 'Mount shortcut folder…',
+  '把快捷方式按分类放进这个文件夹的子文件夹里，子文件夹名就是分类名': 'Put shortcuts into subfolders here; the subfolder name becomes the category',
+  '操作': 'Actions',
+  '重新扫描快捷方式': 'Rescan shortcuts',
+  '打开快捷方式目录': 'Open shortcut folder',
+  '检查更新': 'Check for updates',
+  '退出启动菜单': 'Exit launcher',
+  '当前版本': 'Version',
+  '· 更新只提示，不会自动下载': '· Updates are notification only',
+  '排序': 'Sorting',
+  '常用优先': 'Most used first',
+  '开启后：用得多的排前面，其余按名称首字母（中文按拼音）': 'Most-used first; the rest by name (pinyin for Chinese)',
+  'RGB 流动速度': 'RGB flow speed',
+  '影响顶栏、状态栏、侧栏、卡片、logo 上所有流动效果': 'Affects all flowing RGB effects on the top bar, status bar, sidebar, cards and logo',
+  '界面字号': 'UI size',
+  '小': 'Small',
+  '标准': 'Standard',
+  '大': 'Large',
+  '特大': 'Extra large',
+  '关于': 'About',
+  '版本': 'Version',
+  '项目主页': 'Project page',
+  '语言': 'Language',
+  '彩蛋': 'Easter egg',
+  '超级酷炫！': 'SUPER COOL!',
+  '开启后全局文字 RGB 流光加粗': 'All text becomes flowing RGB and bold',
+
+  /* 分类 */
+  '游戏': 'Games', '工具': 'Tools', '开发': 'Development', '社交': 'Social',
+  '办公': 'Office', '影音': 'Media', '创作': 'Creation', '直播': 'Live', '其他': 'Other',
+
+  /* 动态文案 */
+  '很慢': 'Slowest', '慢': 'Slow', '快': 'Fast', '很快': 'Fastest',
+  '连不上本地服务 —— 请用「开始菜单」快捷方式打开，而不是直接双击网页': 'Cannot reach the local service — open it with the Launch Menu shortcut, not the web page directly',
+  '服务返回异常': 'The service returned an error',
+  'ClickOnce 部署应用（目标由清单决定）': 'ClickOnce app (target from manifest)',
+  '未解析到启动目标': 'No launch target resolved',
+  '目标进程': 'the target process',
+  '启动失败': 'Launch failed',
+  '打不开': 'Cannot open',
+  '已在资源管理器中定位': 'Located in File Explorer',
+  '请求失败': 'Request failed',
+  '扫描中': 'Scanning',
+  '刷新': 'Refresh',
+  '再按一次 Esc 退出开始菜单': 'Press Esc again to exit',
+  '全屏切换失败': 'Fullscreen toggle failed',
+  '当前环境不支持全屏切换': 'Fullscreen is not supported here',
+  '图片太大（上限 24MB）': 'Image too large (24MB max)',
+  '正在导入背景…': 'Importing background…',
+  '背景已导入': 'Background imported',
+  '导入失败': 'Import failed',
+  '背景已切换': 'Background changed',
+  '已恢复默认背景': 'Default background restored',
+  '按名称首字母': 'By name',
+  '展开侧栏': 'Expand sidebar',
+  '收起侧栏': 'Collapse sidebar',
+  '正在按这个文件夹扫描…': 'Scanning this folder…',
+  '已挂载，正在扫描快捷方式…': 'Mounted, scanning shortcuts…',
+  '等待选择…': 'Waiting…',
+  '没选到文件夹。也可以直接把路径粘贴到左边的输入框，按回车挂载': 'No folder chosen. You can also paste a path into the field on the left and press Enter.',
+  '(未设置)': '(not set)',
+  '检查中…': 'Checking…',
+  '正在连接 GitHub 检查更新…': 'Connecting to GitHub to check for updates…',
+  '检查更新失败：无法连接 GitHub（可能是网络问题）': 'Update check failed: cannot reach GitHub (network issue?)',
+  '未知错误': 'Unknown error',
+  '正在扫描': 'Scanning',
+  '扫描超时，请点「重新扫描快捷方式」再试': 'Scan timed out; click "Rescan shortcuts" and retry',
+  '正在校验…': 'Verifying…',
+  '离线，未与远程基准比对': 'Offline — not compared with the remote baseline',
+  '读取校验码失败': 'Failed to read the fingerprint',
+  '有新版本 · 去仓库看看': 'New version · View repository',
+  '检查更新失败：网络不可用或 GitHub 无响应': 'Update check failed: no network or GitHub not responding',
+  '扫描请求失败': 'Scan request failed',
+
+  /* 带变量（trf） */
+  '{n} 个条目': '{n} items',
+  '已发起启动，但没检测到 {x}': 'Launch requested, but {x} was not detected',
+  '请求失败：{x}': 'Request failed: {x}',
+  '已重新扫描 · {n} 个条目': 'Rescanned · {n} items',
+  '扫描失败：\n{x}': 'Scan failed:\n{x}',
+  '导入失败：{x}': 'Import failed: {x}',
+  '排序 · {x}': 'Sorting · {x}',
+  'RGB 流动 · {x}': 'RGB flow · {x}',
+  '挂载失败：{x}': 'Mount failed: {x}',
+  '已挂载 · {n} 个条目 · 重启后自动扫描此路径': 'Mounted · {n} items · auto-scans this path on restart',
+  '失败：{x}': 'Failed: {x}',
+  '打开选择框失败：{x}': 'Cannot open folder picker: {x}',
+  '快捷方式文件夹不存在：\n{x}\n请重新挂载': 'Shortcut folder does not exist:\n{x}\nPlease mount again',
+  '有新版本 v{x} · 去仓库看看': 'New version v{x} · View repository',
+  '发现新版本 v{x}，顶栏已显示提示': 'New version v{x} found; notice shown in the top bar',
+  '已是最新版本 v{x}': 'Up to date (v{x})',
+  '检查更新失败：{x}': 'Update check failed: {x}',
+  '扫描失败：{x}': 'Scan failed: {x}',
+  '已扫到 {n} 个快捷方式': 'Found {n} shortcuts',
+  '与远程基准一致 · v{x}': 'Matches remote baseline · v{x}',
+  '与远程基准不一致（远程 {x}）': 'Differs from remote baseline ({x})',
+};
+
+function tr(s) {
+  if (_lang !== 'en') return s;
+  const k = String(s);
+  return Object.prototype.hasOwnProperty.call(EN, k) ? EN[k] : s;
+}
+function trf(s, vars) {
+  let out = tr(s);
+  if (vars) for (const k in vars) out = out.split('{' + k + '}').join(String(vars[k]));
+  return out;
+}
+
+const _zhTextMap = new WeakMap();
+const _zhAttrMap = new WeakMap();
+const ZH_ATTRS = ['title', 'placeholder', 'aria-label'];
+
+function _trKeepSpace(raw) {
+  const core = raw.trim();
+  if (!core || _lang !== 'en') return raw;
+  const en = EN[core];
+  return en ? raw.replace(core, en) : raw;
+}
+function _localizeTextNode(n) {
+  const raw = n.nodeValue;
+  if (!raw || !raw.trim()) return;
+  if (!_zhTextMap.has(n)) _zhTextMap.set(n, raw);
+  const zh = _zhTextMap.get(n);
+  const core = zh.trim();
+  const en = _lang === 'en' ? EN[core] : null;
+  n.nodeValue = en ? zh.replace(core, en) : zh;
+}
+function localizeDom(root) {
+  if (!root) root = document.body;
+  if (root.nodeType === 3) { _localizeTextNode(root); return; }
+  if (root.nodeType !== 1) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (w.nextNode()) nodes.push(w.currentNode);
+  for (const n of nodes) {
+    const p = n.parentElement;
+    if (p && (p.tagName === 'SCRIPT' || p.tagName === 'STYLE')) continue;
+    _localizeTextNode(n);
+  }
+  const els = [root, ...root.querySelectorAll('*')];
+  for (const el of els) {
+    if (!_zhAttrMap.has(el)) _zhAttrMap.set(el, {});
+    const store = _zhAttrMap.get(el);
+    for (const a of ZH_ATTRS) {
+      const v = el.getAttribute(a);
+      if (v == null || !v) continue;
+      if (!(a in store)) store[a] = v;
+      const zh = store[a];
+      el.setAttribute(a, _lang === 'en' ? _trKeepSpace(zh) : zh);
+    }
+  }
+}
+
+let _decorateObs = null;
+function startLangObserver() {
+  if (_decorateObs || typeof MutationObserver === 'undefined') return;
+  _decorateObs = new MutationObserver(list => {
+    const needLang = _lang === 'en';
+    const needCool = document.body.classList.contains('cool');
+    if (!needLang && !needCool) return;
+    for (const m of list) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType === 1) {
+          if (needLang) localizeDom(n);
+          if (needCool) markCool(n);
+        } else if (n.nodeType === 3) {
+          if (needLang) _localizeTextNode(n);
+        }
+      }
+    }
+  });
+  _decorateObs.observe(document.body, { childList: true, subtree: true });
+}
+
+function applyLang() {
+  try { _lang = localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'zh'; } catch (e) {}
+  document.documentElement.lang = _lang === 'en' ? 'en' : 'zh-CN';
+  document.title = _lang === 'en' ? 'Launch Menu' : '启动菜单';
+  document.querySelectorAll('#seg-lang button').forEach(b => {
+    b.classList.toggle('on', b.dataset.lang === _lang);
+  });
+  localizeDom(document.body);
+  if (DATA) {
+    const seg = $('#seg-speed');
+    if (seg) { seg.dataset.built = ''; syncSheet(); }
+    const prev = curIdx;
+    renderSide();
+    selectGroup(curGroup, true);
+    if (prev >= 0 && APPS.length) focusCard(Math.min(prev, APPS.length - 1), true);
+  }
+  tick();
+  if (document.body.classList.contains('cool')) markCool(document.body);
+  if (typeof paintMusic === 'function') paintMusic();
+}
+
+function bindLang() {
+  const seg = $('#seg-lang');
+  if (!seg) return;
+  seg.addEventListener('click', e => {
+    const b = e.target.closest('button[data-lang]');
+    if (!b) return;
+    const v = b.dataset.lang === 'en' ? 'en' : 'zh';
+    if (v === _lang) return;
+    _lang = v;
+    saveNow(LANG_KEY, v);
+    applyLang();
+  });
+}
+
+/* ================= 彩蛋：超级酷炫！ ================= */
+function coolOn() {
+  try { return localStorage.getItem(COOL_KEY) === '1'; } catch (e) { return false; }
+}
+function markCool(root) {
+  if (!document.body.classList.contains('cool')) return;
+  const scope = root || document.body;
+  const els = [];
+  if (scope.nodeType === 1) els.push(scope);
+  if (scope.querySelectorAll) els.push(...scope.querySelectorAll('*'));
+  for (const el of els) {
+    if (!el || el.nodeType !== 1) continue;
+    const tag = el.tagName;
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEMPLATE' || tag === 'svg' || tag === 'path') continue;
+    let has = false;
+    for (const n of el.childNodes) if (n.nodeType === 3 && n.nodeValue.trim()) { has = true; break; }
+    if (has) el.classList.add('cool-txt');
+  }
+}
+function applyCool() {
+  const on = coolOn();
+  document.body.classList.toggle('cool', on);
+  const cb = document.getElementById('opt-cool');
+  if (cb) cb.checked = on;
+  if (on) {
+    markCool(document.body);
+  } else {
+    document.querySelectorAll('.cool-txt').forEach(e => e.classList.remove('cool-txt'));
+  }
+  _waveDemoDraw();
+}
+function bindCool() {
+  const cb = $('#opt-cool');
+  if (!cb) return;
+  cb.checked = coolOn();
+  cb.onchange = e => {
+    saveNow(COOL_KEY, e.target.checked ? '1' : '0');
+    applyCool();
+  };
+}
+
+
+
+
+/* ================= 音乐（设置项 + 顶栏迷你播放器） ================= */
+const MUSIC_KEY = {
+  on: 'startmenu.music.on.v1',
+  vol: 'startmenu.music.vol.v1',
+  path: 'startmenu.music.path.v1',
+  playing: 'startmenu.music.playing.v1',   /* 关程序时是否在播 —— 用来决定下次开机是否续播 */
+};
+let _musicAudio = null;
+let _musicMeta = null;
+let _musicSeq = 0;
+let _musicUnlockArmed = false;
+let _npNameLast = undefined;
+
+function musicOn() { try { return localStorage.getItem(MUSIC_KEY.on) === '1'; } catch (e) { return false; } }
+function musicVol() {
+  let v = parseFloat(localStorage.getItem(MUSIC_KEY.vol) || '60');
+  if (!Number.isFinite(v)) v = 60;
+  return Math.max(0, Math.min(100, Math.round(v)));
+}
+function musicPath() { try { return localStorage.getItem(MUSIC_KEY.path) || ''; } catch (e) { return ''; } }
+function musicPlayingPref() { try { return localStorage.getItem(MUSIC_KEY.playing) === '1'; } catch (e) { return false; } }
+
+const WAVE_KEY = {
+  on: 'startmenu.music.wave.v1',
+  rgb: 'startmenu.music.wave.rgb.v1',
+  bars: 'startmenu.music.wave.bars.v1',
+  sens: 'startmenu.music.wave.sens.v1',
+};
+function waveOn() { try { const v = localStorage.getItem(WAVE_KEY.on); return v === null ? true : v === '1'; } catch (e) { return true; } }
+function waveRgbPref() { try { return localStorage.getItem(WAVE_KEY.rgb) === '1'; } catch (e) { return false; } }
+function waveBars() {
+  let n = parseInt(localStorage.getItem(WAVE_KEY.bars) || '24', 10);
+  if (!Number.isFinite(n)) n = 24;
+  return Math.max(8, Math.min(64, n));
+}
+function waveSens() {
+  let v = parseInt(localStorage.getItem(WAVE_KEY.sens) || '100', 10);
+  if (!Number.isFinite(v)) v = 100;
+  return Math.max(20, Math.min(300, v));
+}
+
+let _waveCtx = null, _waveAnalyser = null, _waveBuf = null, _waveRaf = 0;
+let _waveBase = null;   /* 每条的历史基线（慢跟随），灵敏度只放大它上下的偏离量 */
+
+function _waveInit() {
+  if (_waveCtx) return true;
+  try {
+    const a = _musicEl();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !a) return false;
+    _waveCtx = new AC();
+    const src = _waveCtx.createMediaElementSource(a);
+    _waveAnalyser = _waveCtx.createAnalyser();
+    _waveAnalyser.fftSize = 128;
+    _waveAnalyser.smoothingTimeConstant = 0.82;
+    src.connect(_waveAnalyser);
+    _waveAnalyser.connect(_waveCtx.destination);
+    _waveBuf = new Uint8Array(_waveAnalyser.frequencyBinCount);
+    return true;
+  } catch (e) {
+    _waveCtx = null; _waveAnalyser = null; _waveBuf = null;
+    return false;
+  }
+}
+
+/* 波形：底层一层 RGB 流光（或白），白条是上方遮罩 —— 用 destination-in 合成。
+   颜色是一整条连续渐变从左往右流，不是每根条单独上色。 */
+function _waveDraw(ts) {
+  _waveRaf = 0;
+  const cv = document.getElementById('np-wave');
+  if (!cv) return;
+  const playing = !!(musicOn() && _musicAudio && !_musicAudio.paused && _musicMeta && _musicMeta.ok);
+  const show = waveOn() && playing;
+  if (!show) { cv.hidden = true; return; }
+  cv.hidden = false;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = 110, H = 30;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  }
+  const g = cv.getContext('2d');
+  if (!g) return;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+
+  const n = waveBars();
+  const vals = new Array(n);
+  let sum = 0;
+  const sens = waveSens() / 100;
+  const pk = (n - 1) * 0.375;                 /* 峰值落在 3/8 处：轻微左偏 */
+  const span = Math.max(1, n - 1);
+  if (!_waveBase || _waveBase.length !== n) _waveBase = new Array(n).fill(-1);
+  if (_waveAnalyser && _waveBuf) {
+    _waveAnalyser.getByteFrequencyData(_waveBuf);
+    const L = _waveBuf.length;
+    const half = Math.ceil(n / 2);
+    const base = new Array(half);
+    for (let i = 0; i < half; i++) {
+      const idx = Math.min(L - 1, Math.floor((i / half) * L * 0.72));
+      base[i] = _waveBuf[idx] / 255;
+    }
+    for (let i = 0; i < n; i++) {
+      const d = Math.abs(i - pk);
+      const k = Math.min(half - 1, Math.round(d / span * (half - 1)));
+      const t = (i - pk) / span;
+      const env = 0.12 + 0.88 * Math.exp(-4.5 * t * t);
+      const raw = base[k] * env;
+      const b0 = _waveBase[i] < 0 ? raw : _waveBase[i];
+      const b = b0 + (raw - b0) * 0.07;         /* 慢跟随基线 */
+      _waveBase[i] = b;
+      /* 灵敏度只放大"离基线有多远"的那一段，基线本身不被抬高 */
+      const v = Math.max(0.03, Math.min(1, b + (raw - b) * sens));
+      vals[i] = v; sum += v;
+    }
+  }
+  if (sum <= 0.0001) {
+    for (let i = 0; i < n; i++) {
+      const d = Math.abs(i - pk);
+      const t = (i - pk) / span;
+      const env = 0.12 + 0.88 * Math.exp(-4.5 * t * t);
+      const osc = 0.3 * Math.sin(ts * 0.004 + d * 0.8) + 0.2 * Math.sin(ts * 0.007 + d * 1.9) + 0.12 * Math.sin(ts * 0.013 + d * 0.35);
+      const v = (0.34 + osc * sens) * env;
+      vals[i] = Math.max(0.05, Math.min(1, v));
+    }
+  }
+
+  const rgb = waveRgbPref() || document.body.classList.contains('cool');
+  if (rgb) {
+    const cols = ['#ff2d55', '#ff8a00', '#ffe600', '#37ff6b', '#00e5ff', '#4d7cff', '#b14dff', '#ff2d9e'];
+    const N = cols.length;
+    const s = (ts * 0.05) % W;
+    const x0 = s - W;
+    const lg = g.createLinearGradient(x0, 0, x0 + 2 * W, 0);
+    for (let i = 0; i <= 2 * N; i++) lg.addColorStop(i / (2 * N), cols[i % N]);
+    g.fillStyle = lg;
+  } else {
+    g.fillStyle = '#ffffff';
+  }
+  /* 一条完整渐变只建一次，每根条用它在画布上所在位置的颜色填充 ——
+     视觉上就是「一条 RGB 流光的图层在上方被白条遮罩」，不是每根条单独配色。
+     不用 destination-in：实测这个无头环境里它会把结果整片抹成透明。 */
+  const gap = n > 32 ? 1 : 1.6;
+  const bw = Math.max(0.6, (W - gap * (n - 1)) / n);
+  for (let i = 0; i < n; i++) {
+    const v = Math.pow(vals[i], 0.8);
+    const h = Math.max(1.5, Math.round(v * (H - 1)));
+    const x = i * (bw + gap);
+    g.fillRect(x, H - h, bw, h);
+  }
+
+  _waveRaf = requestAnimationFrame(_waveDraw);
+}
+
+/* 设置栏里的波形演示：没有真实音频，就用一组 5 秒一轮、首尾相接的合成参数让它持续跳动。
+   只在设置栏打开时跑（openSheet 启动、closeSheet 停），形状/条数/灵敏度/RGB 规则与顶栏一致。 */
+let _waveDemoRaf = 0;
+let _waveDemoT0 = 0;
+const _DEMO_COLS = ['#ff2d55', '#ff8a00', '#ffe600', '#37ff6b', '#00e5ff', '#4d7cff', '#b14dff', '#ff2d9e'];
+
+function _waveDemoRender(ts) {
+  const cv = $('#wave-demo-cv');
+  if (!cv) return;
+  const box = cv.parentElement;
+  if (box) box.classList.toggle('is-off', !waveOn());
+  const W = Math.max(120, Math.round(cv.clientWidth || 300));
+  const H = 64;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+  }
+  const g = cv.getContext('2d');
+  if (!g) return;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const n = waveBars();
+  const rgb = waveRgbPref() || document.body.classList.contains('cool');
+  const sens = waveSens() / 100;
+  const LOOP = 5000;
+  const t = ((ts - _waveDemoT0) % LOOP + LOOP) % LOOP / 1000;   /* 0..5s */
+  const ang = (t / 5) * Math.PI * 2;
+  if (rgb) {
+    const N = _DEMO_COLS.length;
+    const sh = (ts * 0.05) % W;
+    const x0 = sh - W;
+    const lg = g.createLinearGradient(x0, 0, x0 + 2 * W, 0);
+    for (let i = 0; i <= 2 * N; i++) lg.addColorStop(i / (2 * N), _DEMO_COLS[i % N]);
+    g.fillStyle = lg;
+  } else {
+    g.fillStyle = '#ffffff';
+  }
+  const pk = (n - 1) * 0.375;
+  const span = Math.max(1, n - 1);
+  const gap = n > 32 ? 1 : 1.6;
+  const bw = Math.max(0.8, (W - gap * (n - 1)) / n);
+  const H2 = H - 1;
+  for (let i = 0; i < n; i++) {
+    const tt = (i - pk) / span;
+    const env = 0.12 + 0.88 * Math.exp(-4.5 * tt * tt);
+    const ph = i * 0.5;
+    /* 每项都是整数倍基频 → 5 秒整是一个周期，循环处不跳；两路相邻条相位错开，形成横向流动 */
+    const sig = 0.65 * (0.5 + 0.5 * Math.sin(ang * 2 + ph)) + 0.35 * (0.5 + 0.5 * Math.sin(ang * 3 + ph * 1.7));
+    /* 包络定形（峰值在 3/8），sig 以 0.5 为均值摆动；灵敏度只放大偏离均值的部分 */
+    const v = Math.max(0.05, Math.min(1, 0.9 * (0.5 + (sig - 0.5) * sens) * env));
+    const h = Math.max(1.5, Math.round(v * H2));
+    g.fillRect(i * (bw + gap), H - h, bw, h);
+  }
+}
+
+function _waveDemoStart() {
+  if (_waveDemoRaf) return;
+  _waveDemoT0 = performance.now();
+  _waveDemoRender(_waveDemoT0);
+  const loop = (ts) => {
+    const sm = $('#sheet-mask');
+    if (!sm || sm.hidden) { _waveDemoRaf = 0; return; }
+    _waveDemoRender(ts);
+    _waveDemoRaf = requestAnimationFrame(loop);
+  };
+  _waveDemoRaf = requestAnimationFrame(loop);
+}
+
+function _waveDemoStop() {
+  if (_waveDemoRaf) { cancelAnimationFrame(_waveDemoRaf); _waveDemoRaf = 0; }
+}
+
+function _waveDemoDraw() {
+  const sm = $('#sheet-mask');
+  if (sm && sm.hidden) return;
+  _waveDemoRender(performance.now());
+}
+
+function _waveStart() {
+  if (!waveOn()) { _waveStop(); return false; }
+  _waveInit();
+  if (_waveCtx) { try { if (_waveCtx.state === 'suspended') _waveCtx.resume().catch(() => {}); } catch (e) {} }
+  if (!_waveRaf) _waveRaf = requestAnimationFrame(_waveDraw);
+  return true;
+}
+
+function _waveStop() {
+  if (_waveRaf) { cancelAnimationFrame(_waveRaf); _waveRaf = 0; }
+  _waveBase = null;
+  const cv = document.getElementById('np-wave');
+  if (cv) cv.hidden = true;
+}
+
+function _musicEl() {
+  if (!_musicAudio) {
+    _musicAudio = new Audio();
+    _musicAudio.loop = true;
+    _musicAudio.preload = 'auto';
+    _musicAudio.addEventListener('error', () => {
+      if (musicOn()) toast(tr('音乐文件读取失败，请检查路径'), 'err', 3500);
+    });
+    _musicAudio.addEventListener('play', () => { const nb = $('#np-toggle'); if (nb) nb.classList.add('playing'); _waveStart(); });
+    _musicAudio.addEventListener('pause', () => { const nb = $('#np-toggle'); if (nb) nb.classList.remove('playing'); _waveStop(); });
+  }
+  return _musicAudio;
+}
+
+async function fetchMusicMeta(p) {
+  try {
+    const r = await fetch('/api/music-meta?path=' + encodeURIComponent(p || ''), {
+      headers: { 'X-Menu-Key': '1' },
+    });
+    return await r.json();
+  } catch (e) {
+    return { ok: false, builtin: false, fallback: false, path: '', name: '', url: '' };
+  }
+}
+
+function setNpName(text) {
+  const nm = $('#np-name');
+  if (!nm) return;
+  if (_npNameLast === text) return;
+  _npNameLast = text;
+  nm.classList.remove('marquee');
+  nm.textContent = '';
+  if (!text) return;
+  const track = document.createElement('span');
+  track.className = 'np-track';
+  const a = document.createElement('span');
+  a.className = 'np-txt';
+  a.textContent = text;
+  const b = document.createElement('span');
+  b.className = 'np-txt';
+  b.setAttribute('aria-hidden', 'true');
+  b.textContent = text;
+  track.appendChild(a);
+  track.appendChild(b);
+  nm.appendChild(track);
+  if (document.body.classList.contains('cool')) markCool(nm);
+  const w = a.offsetWidth;
+  const box = nm.clientWidth;
+  if (w > box) {
+    nm.classList.add('marquee');
+    nm.style.setProperty('--np-dur', Math.max(6, w / 36).toFixed(2) + 's');
+  }
+}
+
+function paintMusic() {
+  const on = musicOn();
+  const meta = _musicMeta || { ok: false, name: '' };
+  const btn = $('#music-toggle');
+  if (btn) btn.checked = on;
+  const vol = musicVol();
+  const sl = $('#music-vol');
+  const nv = $('#music-vol-v');
+  if (sl) sl.value = String(vol);
+  if (nv) nv.value = String(vol);
+  const pin = $('#music-path');
+  if (pin && document.activeElement !== pin) pin.value = musicPath();
+  if (pin) {
+    pin.placeholder = meta.ok && !meta.fallback
+      ? tr('默认曲目（内置），或粘贴音乐文件路径后回车')
+      : (meta.ok
+          ? tr('找不到该路径，已回退内置曲目（粘贴新路径后回车）')
+          : tr('没有内置曲目 —— 请选择或粘贴音乐文件路径'));
+  }
+  const np = $('#nowplaying');
+  if (np) np.hidden = !(on && meta.ok);
+  const nm = $('#np-name');
+  if (nm) setNpName(meta.name || '');
+  const nb = $('#np-toggle');
+  if (nb) nb.classList.toggle('playing', !!(_musicAudio && !_musicAudio.paused));
+  const wv = $('#opt-wave');
+  if (wv) wv.checked = waveOn();
+  const wr = $('#opt-wave-rgb');
+  if (wr) wr.checked = waveRgbPref();
+  const wb = $('#music-bars');
+  if (wb) wb.value = String(waveBars());
+  const wbv = $('#music-bars-v');
+  if (wbv) wbv.value = String(waveBars());
+  const wsn = $('#music-sens');
+  if (wsn) wsn.value = String(waveSens());
+  const wsnv = $('#music-sens-v');
+  if (wsnv) wsnv.value = String(waveSens());
+  if (!waveOn() || !musicOn() || !(_musicAudio && !_musicAudio.paused)) _waveStop();
+  _waveDemoDraw();
+}
+
+function playMusic() {
+  const a = _musicEl();
+  if (!_musicMeta || !_musicMeta.ok) return;
+  saveNow(MUSIC_KEY.playing, '1');
+  if (!a.paused) return;
+  const p = a.play();
+  if (p && p.catch) p.catch(() => armMusicUnlock());
+}
+
+function armMusicUnlock() {
+  if (_musicUnlockArmed) return;
+  _musicUnlockArmed = true;
+  const kick = () => {
+    _musicUnlockArmed = false;
+    window.removeEventListener('pointerdown', kick, true);
+    window.removeEventListener('keydown', kick, true);
+    if (musicOn() && _musicMeta && _musicMeta.ok && _musicAudio && _musicAudio.paused) {
+      const p = _musicAudio.play();
+      if (p && p.catch) p.catch(() => {});
+    }
+  };
+  window.addEventListener('pointerdown', kick, true);
+  window.addEventListener('keydown', kick, true);
+}
+
+async function applyMusic() {
+  const seq = ++_musicSeq;
+  const meta = await fetchMusicMeta(musicPath());
+  if (seq !== _musicSeq) return;
+  _musicMeta = meta;
+  const a = _musicEl();
+  if (meta.ok && meta.url) {
+    if (a.dataset.src !== meta.url) { a.dataset.src = meta.url; a.src = meta.url; }
+  } else {
+    a.pause();
+  }
+  a.volume = musicVol() / 100;
+  if (musicOn() && meta.ok && musicPlayingPref()) playMusic(); else a.pause();
+  paintMusic();
+}
+
+function setMusicPath(p) {
+  saveNow(MUSIC_KEY.path, p || '');
+  const pin = $('#music-path');
+  if (pin) pin.value = p || '';
+  applyMusic();
+}
+
+function bindMusic() {
+  const btn = $('#music-toggle');
+  if (btn) btn.onchange = () => {
+    saveNow(MUSIC_KEY.on, btn.checked ? '1' : '0');
+    if (!btn.checked) saveNow(MUSIC_KEY.playing, '0');
+    applyMusic();
+  };
+  bindRange('music-vol', 'music-vol-v', 0, 100, v => {
+    persistSetting(MUSIC_KEY.vol, String(v));
+    if (_musicAudio) _musicAudio.volume = v / 100;
+  });
+  const pin = $('#music-path');
+  if (pin) {
+    pin.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); setMusicPath(pin.value.trim()); pin.blur(); }
+    });
+  }
+  const pk = $('#music-pick');
+  if (pk) pk.onclick = async () => {
+    const old = pk.textContent;
+    pk.disabled = true; pk.textContent = tr('等待选择…');
+    try {
+      const r = await fetch('/api/pick-music', { headers: { 'X-Menu-Key': '1' } }).then(x => x.json());
+      if (r.path) setMusicPath(r.path);
+    } catch (e) {
+      toast(trf('打开选择框失败：{x}', { x: e.message }), 'err', 6000);
+    } finally { pk.disabled = false; pk.textContent = old; }
+  };
+  const df = $('#music-default');
+  if (df) df.onclick = () => setMusicPath('');
+  window.addEventListener('resize', () => {
+    _npNameLast = undefined;
+    setNpName(_musicMeta ? (_musicMeta.name || '') : '');
+    _waveDemoDraw();
+  });
+
+  const wv = $('#opt-wave');
+  if (wv) wv.onchange = () => {
+    saveNow(WAVE_KEY.on, wv.checked ? '1' : '0');
+    if (wv.checked) { if (_musicAudio && !_musicAudio.paused) _waveStart(); } else _waveStop();
+    _waveDemoDraw();
+  };
+  bindRange('music-bars', 'music-bars-v', 8, 64, v => { persistSetting(WAVE_KEY.bars, String(v)); _waveDemoDraw(); });
+  bindRange('music-sens', 'music-sens-v', 20, 300, v => { persistSetting(WAVE_KEY.sens, String(v)); _waveDemoDraw(); });
+  const wr = $('#opt-wave-rgb');
+  if (wr) wr.onchange = () => { saveNow(WAVE_KEY.rgb, wr.checked ? '1' : '0'); _waveDemoDraw(); };
+
+  const npb = $('#np-toggle');
+  if (npb) npb.onclick = () => {
+    if (!musicOn()) return;
+    const a = _musicEl();
+    if (a.paused) playMusic(); else { a.pause(); saveNow(MUSIC_KEY.playing, '0'); }
+  };
+}
+
+/* 恢复默认设置：清掉本应用写入的全部设置（localStorage + ui.json）后重载 */
+async function resetAllSettings() {
+  if (!window.confirm(tr('恢复默认设置？\n所有设置（背景、样式、语言、音乐等）都会回到默认值。'))) return;
+  const del = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf('startmenu.') === 0) del.push(k);
+    }
+  } catch (e) {}
+  for (const k of del) { try { localStorage.removeItem(k); } catch (e) {} }
+  const body = {};
+  for (const k of del) body[k] = '';
+  body.bg = '';
+  try {
+    await fetch('/api/set-ui', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Menu-Key': '1' },
+      body: JSON.stringify(body),
+    });
+  } catch (e) {}
+  location.reload();
+}
+
 const LS_KEY = 'startmenu.usage.v1';
 const NOBOOT = new URLSearchParams(location.search).has('noboot');
 
@@ -104,6 +904,7 @@ function score(app) {
 /* ---------------- toast ---------------- */
 /* anchor = 触发它的卡片：给了就贴着那张卡片的顶部弹，视线不用往右下角跳 */
 function toast(msg, kind = '', ms = 2600, anchor = null) {
+  msg = tr(msg);
   const t = $('#toast');
   t.textContent = msg;
   if (anchor && anchor.getBoundingClientRect) {
@@ -124,6 +925,7 @@ function toast(msg, kind = '', ms = 2600, anchor = null) {
 
 /* ---------------- 时钟 ---------------- */
 const WD = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+const WD_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 function tick() {
   const d = new Date();
   $('#clock-time').textContent =
@@ -132,8 +934,10 @@ function tick() {
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const wd = $('#clock-wd');
   if (wd) {
-    wd.textContent = WD[d.getDay()].slice(1);
-    wd.title = WD[d.getDay()];
+    const _en = _lang === 'en';
+    wd.textContent = _en ? WD_EN[d.getDay()].slice(0, 1) : WD[d.getDay()].slice(1);
+    wd.dataset.ch = wd.textContent;
+    wd.title = _en ? WD_EN[d.getDay()] : WD[d.getDay()];
     wd.style.transform = `translateY(${WD_NUDGE[d.getDay()] || 0}px)`;
   }
 }
@@ -158,7 +962,7 @@ function applySpeed() {
   const s = SPEEDS[spdIdx];
   document.documentElement.style.setProperty('--rgb-mul', String(s.mul));
   const btn = $('#btn-speed');
-  if (btn) btn.textContent = 'RGB ' + s.label;
+  if (btn) btn.textContent = 'RGB ' + tr(s.label);
   // 左上角 logo 的 RGB 渐变用的是 SVG SMIL，只能改它自己的 dur
   const anim = document.querySelector('#gRGB animateTransform');
   if (anim) anim.setAttribute('dur', (5 * s.mul).toFixed(2) + 's');
@@ -167,7 +971,7 @@ function cycleSpeed() {
   spdIdx = (spdIdx + 1) % SPEEDS.length;
   try { persistSetting(SPD_KEY, String(spdIdx)); } catch (e) {}
   applySpeed();
-  toast('RGB 流动 · ' + SPEEDS[spdIdx].label, 'ok', 1200);
+  toast(trf('RGB 流动 · {x}', { x: tr(SPEEDS[spdIdx].label) }), 'ok', 1200);
 }
 
 /* ---------------- 拉数据 ---------------- */
@@ -189,11 +993,11 @@ async function boot() {
     }
   } catch (e) {
     $('#boot').innerHTML =
-      '<div class="boot-text">连不上本地服务 —— 请用「开始菜单」快捷方式打开，而不是直接双击网页</div>';
+      '<div class="boot-text">' + tr('连不上本地服务 —— 请用「开始菜单」快捷方式打开，而不是直接双击网页') + '</div>';
     return;
   }
   if (!DATA.ok) {
-    $('#boot').innerHTML = '<div class="boot-text">服务返回异常</div>';
+    $('#boot').innerHTML = '<div class="boot-text">' + tr('服务返回异常') + '</div>';
     return;
   }
   document.body.dataset.root = DATA.meta.root || '';
@@ -206,6 +1010,11 @@ async function boot() {
   bindSheet();
   applyCardLook();
   bindCardLook();
+  applyCtxLook();
+  bindCtxLook();
+  applySideLook();
+  bindSideLook();
+  bindCtxMenu();
   bindCustomScroll();
   bindSortOpt();
   bindChrome();
@@ -226,7 +1035,16 @@ async function boot() {
   // 本地文件读取只要几毫秒，不值得为这点时间去赌缓存一致性。
   const _restored = await restoreSettings();
   reloadUsage();      // ui.json 的用量表刚写进 localStorage，必须重新读一次
+  applyLang();
+  applyCool();
+  bindCool();
+  bindLang();
+  bindMusic();
+  applyMusic();
+  startLangObserver();
   applyCardLook();
+  applyCtxLook();
+  applySideLook();
   applyWallSettings();
   applyShowName();
   applySideState();
@@ -237,6 +1055,13 @@ async function boot() {
   if (NOBOOT) $('#boot').style.display = 'none';
   // 调试：?demo=launch 让第一张卡片停在「进入中」，用来截图核对动画
   if (new URLSearchParams(location.search).get('demo') === 'sheet') { setTimeout(() => openSheet(), 300); }
+  if (new URLSearchParams(location.search).get('demo') === 'ctx') {
+    setTimeout(() => {
+      const n0 = $$('#grid .card')[0];
+      const a0 = APPS[0];
+      if (n0 && a0) openCtxMenu(a0, n0, null, 'key');
+    }, 500);
+  }
   if (new URLSearchParams(location.search).get('demo') === 'toast') {
     const n0 = $$('#grid .card')[0];
     if (n0) n0.classList.add('done');
@@ -290,7 +1115,7 @@ function arrangeGroups(list) {
 function renderSide() {
   const wrap = $('#sideItems');
   wrap.innerHTML = '';
-  const all = { key: 'all', label: '全部', count: DATA.apps.length };
+  const all = { key: 'all', label: tr('全部'), count: DATA.apps.length };
   const list = arrangeGroups([all, ...DATA.groups.filter(g => g.count > 0)]);
 
   list.forEach((g, idx) => {
@@ -298,7 +1123,7 @@ function renderSide() {
     b.className = 'side-item' + (g.key === curGroup ? ' on' : '');
     b.dataset.key = g.key;
     b.dataset.idx = idx;
-    b.innerHTML = `<span>${g.label}</span><span class="cnt">${g.count}</span>`;
+    b.innerHTML = `<span>${tr(g.label)}</span><span class="cnt">${g.count}</span>`;
     b.onclick = () => selectGroup(g.key);
     b.style.setProperty('--side-hue', sideHueOf(g.label, g.key));
   if (g.key === 'all') b.style.setProperty('--side-hue', '186');
@@ -434,9 +1259,9 @@ function attachSideDropZone() {
   });
 }
 function groupLabel(key) {
-  if (key === 'all') return '全部';
+  if (key === 'all') return tr('全部');
   const g = (DATA.groups || []).find(x => x.key === key);
-  return g ? g.label : key;
+  return g ? tr(g.label) : key;
 }
 
 function selectGroup(key, silent) {
@@ -498,7 +1323,7 @@ function renderGrid() {
   APPS = currentList();
   grid.innerHTML = '';
   $('#empty').hidden = APPS.length > 0;
-  $('#groupMeta').textContent = `${APPS.length} 个条目`;
+  $('#groupMeta').textContent = trf('{n} 个条目', { n: APPS.length });
 
   const frag = document.createDocumentFragment();
   APPS = sortApps(APPS);
@@ -530,7 +1355,7 @@ function renderGrid() {
     node.oncontextmenu = (e) => {
       e.preventDefault();
       focusCard(i, false, 'mouse');
-      openFolder(app);
+      openCtxMenu(app, node, { x: e.clientX, y: e.clientY }, 'mouse');
     };
     // 点过的卡标记 .clicked（压掉 hover 圈），鼠标离开再撤
     // 鼠标进出完全由这两个监听维护状态，不依赖 CSS :hover
@@ -572,7 +1397,7 @@ function focusCard(i, scroll, by) {
   const app = APPS[i];
   if (app) {
     const tgt = (app.target && app.target !== app.path) ? app.target : '';
-    const hint = app.kind === 'appref' ? 'ClickOnce 部署应用（目标由清单决定）' : '未解析到启动目标';
+    const hint = app.kind === 'appref' ? tr('ClickOnce 部署应用（目标由清单决定）') : tr('未解析到启动目标');
     const right = tgt
       ? '<span class="sbar-arrow">→</span><b>' + escapeHtml(tgt) + '</b>'
       : '<span class="sbar-note">' + escapeHtml(hint) + '</span>';
@@ -609,13 +1434,14 @@ function onCardClick(app, node, idx) {
 
 let _pendingRank = false;   // 常用优先的重排延后到动画播完
 
-async function launch(app, node) {
+async function launch(app, node, opts) {
+  const isAdmin = !!(opts && opts.admin);
   if (node) {
     if (node.classList.contains('launching')) return;
     node.classList.add('launching');
   }
   try {
-    const r = await api('/api/launch', { method: 'POST', body: JSON.stringify({ id: app.id }) });
+    const r = await api(isAdmin ? '/api/launch-admin' : '/api/launch', { method: 'POST', body: JSON.stringify({ id: app.id }) });
     if (r.ok) {
       const u = usage[app.id] || { n: 0, t: 0 };
       u.n += 1; u.t = Date.now();
@@ -672,7 +1498,7 @@ async function launch(app, node) {
           const el = liveNode();
           if (!ok) {
             el.classList.remove('launching');
-            toast('已发起启动，但没检测到 ' + (exe || '目标进程'), 'err', 3600, el);
+            toast(trf('已发起启动，但没检测到 {x}', { x: (exe || tr('目标进程')) }), 'err', 3600, el);
             return;
           }
           const wait = Math.max(0, MIN_SPIN_MS - (Date.now() - t0));
@@ -713,11 +1539,11 @@ async function launch(app, node) {
         setTimeout(tick, 150);
       }
     } else {
-      toast(r.error || '启动失败', 'err', 6000, node);
+      toast(r.error || tr('启动失败'), 'err', 6000, node);
       if (node) node.classList.remove('launching');
     }
   } catch (e) {
-    toast('请求失败：' + e.message, 'err', 5000, node);
+    toast(trf('请求失败：{x}', { x: e.message }), 'err', 5000, node);
     if (node) node.classList.remove('launching');
   }
 }
@@ -725,10 +1551,10 @@ async function launch(app, node) {
 async function openFolder(app) {
   try {
     const r = await api('/api/open-folder', { method: 'POST', body: JSON.stringify({ id: app.id }) });
-    if (!r.ok) toast(r.error || '打不开', 'err');
-    else toast('已在资源管理器中定位', 'ok', 1500);
+    if (!r.ok) toast(r.error || tr('打不开'), 'err');
+    else toast(tr('已在资源管理器中定位'), 'ok', 1500);
   } catch (e) {
-    toast('请求失败', 'err');
+    toast(tr('请求失败'), 'err');
   }
 }
 
@@ -736,21 +1562,21 @@ async function openFolder(app) {
 
 async function refreshApps() {
   const b = $('#btn-refresh');
-  if (b) { b.disabled = true; b.textContent = '扫描中'; }
+  if (b) { b.disabled = true; b.textContent = tr('扫描中'); }
   try {
     const r = await api('/api/refresh', { method: 'POST', body: '{}' });
     if (r.ok) {
       DATA = await api('/api/apps');
       renderSide();
       selectGroup(curGroup === 'all' ? 'all' : curGroup, true);
-      toast(`已重新扫描 · ${r.count} 个条目`, 'ok', 2200);
+      toast(trf('已重新扫描 · {n} 个条目', { n: r.count }), 'ok', 2200);
     } else {
-      toast('扫描失败：\n' + (r.log || ''), 'err', 7000);
+      toast(trf('扫描失败：\n{x}', { x: r.log || '' }), 'err', 7000);
     }
   } catch (e) {
-    toast('扫描请求失败', 'err');
+    toast(tr('扫描请求失败'), 'err');
   } finally {
-    if (b) { b.disabled = false; b.textContent = '刷新'; }
+    if (b) { b.disabled = false; b.textContent = tr('刷新'); }
   }
 }
 
@@ -788,6 +1614,28 @@ document.addEventListener('keydown', (e) => {
   }
   const inSearch = document.activeElement === $('#q');
 
+  // 右键菜单打开时，键盘只在菜单内活动（不落到卡片导航上）
+  if (ctxMenuEl() && !ctxMenuEl().hidden) {
+    if (e.key === 'Escape') { e.preventDefault(); closeCtxMenu(); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); ctxSelect(_ctxIdx + 1); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); ctxSelect(_ctxIdx - 1); return; }
+    if (e.key === 'Enter' && _ctxIdx >= 0) { e.preventDefault(); ctxActivate(_ctxIdx); return; }
+    if (e.key === 'Tab') { e.preventDefault(); return; }
+    return;
+  }
+
+  // 键盘呼出上下文菜单：菜单键 / Shift+F10
+  if ((e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) && !inSearch && curIdx >= 0) {
+    const cards = $$('#grid .card');
+    const n0 = cards[curIdx];
+    const a0 = APPS[curIdx];
+    if (a0 && n0) {
+      e.preventDefault();
+      openCtxMenu(a0, n0, null, 'key');
+      return;
+    }
+  }
+
   if (e.key === 'F11') { e.preventDefault(); toggleFull(); return; }
 
   if (e.key === '/' && !inSearch) { e.preventDefault(); $('#q').focus(); return; }
@@ -821,7 +1669,7 @@ document.addEventListener('keydown', (e) => {
     const now = Date.now();
     if (now - escArm < 2200) { quit(); return; }
     escArm = now;
-    toast('再按一次 Esc 退出开始菜单', '', 2000);
+    toast(tr('再按一次 Esc 退出开始菜单'), '', 2000);
     return;
   }
 
@@ -847,7 +1695,12 @@ document.addEventListener('keydown', (e) => {
       e.preventDefault(); focusCard(curIdx - cols); break;
     case 'Enter':
       e.preventDefault();
-      if (APPS[curIdx]) launch(APPS[curIdx], $$('#grid .card')[curIdx]);
+      // Enter 呼出右键菜单（不直接启动）—— 纯键盘也能走菜单：
+      // 第一次 Enter 呼出并高亮「打开」，再按 Enter 才算确认。
+      if (APPS[curIdx]) {
+        const card0 = $$('#grid .card')[curIdx];
+        if (card0) openCtxMenu(APPS[curIdx], card0, null, 'key');
+      }
       break;
     case 'Tab':
       e.preventDefault();
@@ -892,7 +1745,7 @@ async function toggleFull() {
     if (document.fullscreenElement) await document.exitFullscreen();
     else await document.documentElement.requestFullscreen();
   } catch (e) {
-    toast('全屏切换失败', 'err', 2000);
+    toast(tr('全屏切换失败'), 'err', 2000);
   }
 }
 
@@ -960,8 +1813,18 @@ const UI_KEY = { veil: 'startmenu.veil.v1', blur: 'startmenu.blur.v1' };
 function openSheet() {
   $('#sheet-mask').hidden = false;
   syncSheet();
+  // 菜单框常态演示：只有设置栏打开时才让它的两段动画跑起来，
+  // 关掉就停 —— 不在后台常驻一个一直在转的 conic-gradient
+  const demo = $('.ctx-demo');
+  if (demo) demo.classList.add('live');
+  _waveDemoStart();
 }
-function closeSheet() { $('#sheet-mask').hidden = true; }
+function closeSheet() {
+  const demo = $('.ctx-demo');
+  if (demo) demo.classList.remove('live');
+  _waveDemoStop();
+  $('#sheet-mask').hidden = true;
+}
 
 
 /* 按图片真实比例设置 #wall 高度：宽度撑满，高度=宽度×比例，不裁不拉伸 */
@@ -997,7 +1860,7 @@ function setWall(url) {
   } else {
     w.style.backgroundImage = '';
     th.style.backgroundImage = '';
-    th.textContent = '默认深色';
+    th.textContent = tr('默认深色');
   }
   fitWallHeight(url);
 }
@@ -1028,7 +1891,7 @@ function syncSheet() {
   const seg = $('#seg-speed');
   if (seg && !seg.dataset.built) {
     seg.innerHTML = SPEEDS.map((s, i) =>
-      `<button type="button" data-spd="${i}">${s.label}</button>`).join('');
+      `<button type="button" data-spd="${i}">${tr(s.label)}</button>`).join('');
     seg.dataset.built = '1';
   }
   document.querySelectorAll('#seg-speed button').forEach(b => {
@@ -1040,8 +1903,8 @@ function syncSheet() {
 
 async function uploadBg(file) {
   if (!file) return;
-  if (file.size > 24 * 1024 * 1024) { toast('图片太大（上限 24MB）', 'bad', 2600); return; }
-  toast('正在导入背景…', 'ok', 1500);
+  if (file.size > 24 * 1024 * 1024) { toast(tr('图片太大（上限 24MB）'), 'bad', 2600); return; }
+  toast(tr('正在导入背景…'), 'ok', 1500);
   const b64 = await new Promise((res, rej) => {
     const fr = new FileReader();
     fr.onload = () => res(fr.result);
@@ -1055,10 +1918,10 @@ async function uploadBg(file) {
       body: JSON.stringify({ name: file.name, data: b64 }),
     });
     const d = await r.json();
-    if (d.ok) { setWall(d.url); toast('背景已导入', 'ok', 1600); }
-    else toast(d.error || '导入失败', 'bad', 2600);
+    if (d.ok) { setWall(d.url); toast(tr('背景已导入'), 'ok', 1600); }
+    else toast(d.error || tr('导入失败'), 'bad', 2600);
   } catch (e) {
-    toast('导入失败：' + e.message, 'bad', 2600);
+    toast(trf('导入失败：{x}', { x: e.message }), 'bad', 2600);
   }
 }
 
@@ -1083,7 +1946,7 @@ function bindSheet() {
           body: JSON.stringify({ bg: url }),
         });
       } catch (err) {}
-      toast('背景已切换', 'ok', 1200);
+      toast(tr('背景已切换'), 'ok', 1200);
     });
   }
 
@@ -1098,7 +1961,7 @@ function bindSheet() {
         body: JSON.stringify({ bg: '' }),
       });
     } catch (e) {}
-    toast('已恢复默认背景', 'ok', 1400);
+    toast(tr('已恢复默认背景'), 'ok', 1400);
   };
 
   bindRange('bg-dim', 'bg-dim-v', 0, 100, v => {
@@ -1125,6 +1988,9 @@ function bindSheet() {
     persistSetting(FS_KEY, b.dataset.fs);
     applyFontScale();
   });
+
+  const rs = $('#op-reset');
+  if (rs) rs.onclick = resetAllSettings;
 
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !$('#sheet-mask').hidden) {
@@ -1320,6 +2186,163 @@ function bindCardLook() {
     radNum.addEventListener('blur', commit);
   }
 }
+/* ---------------- 菜单框（右键上下文菜单）外观设置 ---------------- */
+const CTX_KEY = {
+  alpha: 'startmenu.ctxalpha.v1',
+  blur: 'startmenu.ctxblur.v1',
+  radius: 'startmenu.ctxradius.v1',
+};
+
+function applyCtxLook() {
+  const alpha = parseFloat(localStorage.getItem(CTX_KEY.alpha) || '8');
+  const blur = parseFloat(localStorage.getItem(CTX_KEY.blur) || '10');
+  const radius = parseFloat(localStorage.getItem(CTX_KEY.radius) || '14');
+  document.documentElement.style.setProperty('--ctx-a', String((100 - alpha) / 100));
+  document.documentElement.style.setProperty('--ctx-blur', blur + 'px');
+  document.documentElement.style.setProperty('--ctx-radius', radius + 'px');
+  const ids = [['ctx-alpha', 'ctx-alpha-v', alpha], ['ctx-blur', 'ctx-blur-v', blur], ['ctx-radius', 'ctx-radius-v', radius]];
+  ids.forEach(([sid, nid, v]) => {
+    const s = $('#' + sid), n = $('#' + nid);
+    if (s) s.value = String(v);
+    if (n) n.value = String(v);
+  });
+}
+
+function bindCtxLook() {
+  bindRange('ctx-alpha', 'ctx-alpha-v', 0, 100, v => {
+    persistSetting(CTX_KEY.alpha, String(v));
+    document.documentElement.style.setProperty('--ctx-a', String((100 - v) / 100));
+  });
+  bindRange('ctx-blur', 'ctx-blur-v', 0, 20, v => {
+    persistSetting(CTX_KEY.blur, String(v));
+    document.documentElement.style.setProperty('--ctx-blur', v + 'px');
+  });
+  bindRange('ctx-radius', 'ctx-radius-v', 0, 80, v => {
+    persistSetting(CTX_KEY.radius, String(v));
+    document.documentElement.style.setProperty('--ctx-radius', v + 'px');
+  });
+}
+
+/* ---------------- 侧边栏：透明度 / 毛玻璃 ---------------- */
+const SIDE_LOOK_KEY = { alpha: 'startmenu.sidealpha.v1', blur: 'startmenu.sideblur.v1' };
+
+function applySideLook() {
+  const alpha = parseFloat(localStorage.getItem(SIDE_LOOK_KEY.alpha) || '0');   // 0=实心 100=全透
+  const blur = parseFloat(localStorage.getItem(SIDE_LOOK_KEY.blur) || '0');
+  document.documentElement.style.setProperty('--side-a', String((100 - alpha) / 100));
+  document.documentElement.style.setProperty('--side-blur', blur + 'px');
+  const ids = [['side-alpha', 'side-alpha-v', alpha], ['side-blur', 'side-blur-v', blur]];
+  ids.forEach(([sid, nid, v]) => {
+    const s = $('#' + sid), n = $('#' + nid);
+    if (s) s.value = String(v);
+    if (n) n.value = String(v);
+  });
+}
+
+function bindSideLook() {
+  bindRange('side-alpha', 'side-alpha-v', 0, 100, v => {
+    persistSetting(SIDE_LOOK_KEY.alpha, String(v));
+    document.documentElement.style.setProperty('--side-a', String((100 - v) / 100));
+  });
+  bindRange('side-blur', 'side-blur-v', 0, 20, v => {
+    persistSetting(SIDE_LOOK_KEY.blur, String(v));
+    document.documentElement.style.setProperty('--side-blur', v + 'px');
+  });
+}
+
+
+/* ---------------- 右键上下文菜单 ---------------- */
+let _ctxApp = null;
+let _ctxNode = null;
+let _ctxIdx = -1;
+
+function ctxMenuEl() { return document.getElementById('ctxMenu'); }
+
+function ctxItems() {
+  const m = ctxMenuEl();
+  return m ? Array.from(m.querySelectorAll('.ctx-item')) : [];
+}
+
+function ctxSelect(i) {
+  const items = ctxItems();
+  if (!items.length) return;
+  _ctxIdx = Math.max(0, Math.min(i, items.length - 1));
+  items.forEach((b, k) => b.classList.toggle('on', k === _ctxIdx));
+}
+
+function openCtxMenu(app, node, pos, source) {
+  const m = ctxMenuEl();
+  if (!m) return;
+  _ctxApp = app;
+  _ctxNode = node;
+  m.hidden = false;
+  const w = m.offsetWidth, h = m.offsetHeight;
+  const pad = 10;
+  let x, y;
+  if (source === 'key' || !pos) {
+    const r = node.getBoundingClientRect();
+    x = Math.round(r.left + r.width / 2 - w / 2);
+    y = Math.round(r.top + r.height / 2 - h / 2);
+  } else {
+    x = Math.round(pos.x);
+    y = Math.round(pos.y);
+  }
+  x = Math.max(pad, Math.min(x, window.innerWidth - w - pad));
+  y = Math.max(pad, Math.min(y, window.innerHeight - h - pad));
+  m.style.left = x + 'px';
+  m.style.top = y + 'px';
+  m.dataset.src = source || 'mouse';
+  if (source === 'key') {
+    ctxSelect(0);                       // 键盘呼出默认停在「打开」上
+  } else {
+    _ctxIdx = -1;
+    ctxItems().forEach(b => b.classList.remove('on'));
+  }
+}
+
+function closeCtxMenu() {
+  const m = ctxMenuEl();
+  if (!m || m.hidden) return;
+  m.hidden = true;
+  _ctxApp = null;
+  _ctxNode = null;
+  _ctxIdx = -1;
+  ctxItems().forEach(b => b.classList.remove('on'));
+}
+
+function ctxActivate(i) {
+  const items = ctxItems();
+  if (!items.length) return;
+  if (i < 0) i = 0;
+  const it = items[i];
+  const act = it && it.dataset.act;
+  const app = _ctxApp;
+  const node = _ctxNode;
+  closeCtxMenu();
+  if (!app || !act) return;
+  if (act === 'open') launch(app, node);
+  else if (act === 'admin') launch(app, node, { admin: true });
+  else if (act === 'folder') openFolder(app);
+}
+
+function bindCtxMenu() {
+  const m = ctxMenuEl();
+  if (!m) return;
+  ctxItems().forEach((b, k) => {
+    b.addEventListener('mouseenter', () => ctxSelect(k));
+    b.addEventListener('click', (e) => { e.preventDefault(); ctxActivate(k); });
+  });
+  m.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('mousedown', (e) => {
+    if (m.hidden) return;
+    if (!m.contains(e.target)) closeCtxMenu();
+  }, true);
+  window.addEventListener('blur', () => closeCtxMenu());
+  window.addEventListener('resize', () => closeCtxMenu());
+  const grid = $('#grid');
+  if (grid) grid.addEventListener('scroll', () => closeCtxMenu(), { passive: true });
+}
+
 /* ---------------- 自绘滚动条 ---------------- */
 function bindCustomScroll() {
   const el = $('#grid');
@@ -1487,7 +2510,7 @@ function bindSortOpt() {
 
     const cur = curGroup;
     selectGroup(cur, true);
-    toast('排序 · ' + (checked ? '常用优先' : '按名称首字母'), 'ok', 1400);
+    toast(trf('排序 · {x}', { x: checked ? tr('常用优先') : tr('按名称首字母') }), 'ok', 1400);
   };
 
   // change 在某些环境（含 WebView2 的某些版本）点 label 不一定触发，
@@ -1510,7 +2533,7 @@ function bindChrome() {
     try {
       if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
       else await document.exitFullscreen();
-    } catch (e) { toast('当前环境不支持全屏切换', 'err', 2000); }
+    } catch (e) { toast(tr('当前环境不支持全屏切换'), 'err', 2000); }
   };
   const quitBtn = $('#btn-quit');
   if (quitBtn) quitBtn.onclick = quit;
@@ -1536,7 +2559,7 @@ function applySideState() {
   const collapsed = localStorage.getItem(SIDE_KEY) === '1';
   side.classList.toggle('collapsed', collapsed);
   const btn = $('#side-toggle');
-  if (btn) btn.title = collapsed ? '展开侧栏' : '收起侧栏';
+  if (btn) btn.title = collapsed ? tr('展开侧栏') : tr('收起侧栏');
 }
 function bindSideToggle() {
   const btn = $('#side-toggle');
@@ -1546,7 +2569,7 @@ function bindSideToggle() {
     const next = !side.classList.contains('collapsed');
     side.classList.toggle('collapsed', next);
     persistSetting(SIDE_KEY, next ? '1' : '0');
-    btn.title = next ? '展开侧栏' : '收起侧栏';
+    btn.title = next ? tr('展开侧栏') : tr('收起侧栏');
     // 宽度变化后卡片区的滚动条要重算
     setTimeout(() => {
       const ev = new Event('resize');
@@ -1591,19 +2614,19 @@ function bindRootPick() {
 
   const mount = async (path) => {
     if (!path) return;
-    toast('正在按这个文件夹扫描…', 'ok', 2500);
+    toast(tr('正在按这个文件夹扫描…'), 'ok', 2500);
     try {
       const r2 = await fetch('/api/set-root', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Menu-Key': '1' },
         body: JSON.stringify({ root: path }),
       }).then(x => x.json());
-      if (!r2.ok) { toast('挂载失败：' + (r2.error || ''), 'err', 7000); return; }
+      if (!r2.ok) { toast(trf('挂载失败：{x}', { x: r2.error || '' }), 'err', 7000); return; }
       inp.value = r2.root || path;
       if (r2.scanning) {
         // 扫描在后台跑，别等这个 HTTP——轮询到结束再刷新界面
         inp.dataset.scanning = '1';
-        toast('已挂载，正在扫描快捷方式…', 'ok', 2500);
+        toast(tr('已挂载，正在扫描快捷方式…'), 'ok', 2500);
         await waitScanDone();
         return;
       }
@@ -1611,25 +2634,25 @@ function bindRootPick() {
       ASSET_VER = String(DATA.meta.builtAt || '').replace(/\D/g, '');
       renderSide();
       selectGroup('all', true);
-      toast('已挂载 · ' + r2.count + ' 个条目 · 重启后自动扫描此路径', 'ok', 3200);
+      toast(trf('已挂载 · {n} 个条目 · 重启后自动扫描此路径', { n: r2.count }), 'ok', 3200);
     } catch (e) {
-      toast('失败：' + e.message, 'err', 6000);
+      toast(trf('失败：{x}', { x: e.message }), 'err', 6000);
     }
   };
 
   btn.onclick = async () => {
     btn.disabled = true;
     const oldText = btn.textContent;
-    btn.textContent = '等待选择…';
+    btn.textContent = tr('等待选择…');
     try {
       const r = await fetch('/api/pick-folder', { headers: { 'X-Menu-Key': '1' } }).then(x => x.json());
       if (!r.path) {
-        toast('没选到文件夹。也可以直接把路径粘贴到左边的输入框，按回车挂载', '', 5000);
+        toast(tr('没选到文件夹。也可以直接把路径粘贴到左边的输入框，按回车挂载'), '', 5000);
         return;
       }
       await mount(r.path);
     } catch (e) {
-      toast('打开选择框失败：' + e.message, 'err', 6000);
+      toast(trf('打开选择框失败：{x}', { x: e.message }), 'err', 6000);
     } finally {
       btn.disabled = false;
       btn.textContent = oldText;
@@ -1648,8 +2671,8 @@ function bindRootPick() {
 function checkRootInvalid() {
   const meta = DATA && DATA.meta;
   if (!meta || !meta.rootInvalid) return;
-  const path = meta.root || '(未设置)';
-  toast('快捷方式文件夹不存在：\n' + path + '\n请重新挂载', 'err', 12000);
+  const path = meta.root || tr('(未设置)');
+  toast(trf('快捷方式文件夹不存在：\n{x}\n请重新挂载', { x: path }), 'err', 12000);
   setTimeout(() => {
     openSheet();
     const el = $('#root-path');
@@ -1672,7 +2695,7 @@ function showUpdateTip(latest, url) {
   const el = document.getElementById('update-tip');
   if (!el) return;
   const txt = el.querySelector('.update-tip-text');
-  if (txt) txt.textContent = latest ? ('有新版本 v' + latest + ' · 去仓库看看') : '有新版本 · 去仓库看看';
+  if (txt) txt.textContent = latest ? trf('有新版本 v{x} · 去仓库看看', { x: latest }) : tr('有新版本 · 去仓库看看');
   el.href = url || 'https://github.com/Doc-Quin/shortcut-launcher';
   el.hidden = false;
   el.classList.remove('is-out');
@@ -1685,14 +2708,14 @@ async function checkUpdate(silent) {
   try {
     const r = await fetch('/api/update-check' + (silent ? '' : '?force=1'), { headers: { 'X-Menu-Key': '1' } }).then(x => x.json());
     if (!silent) {
-      if (!r.ok) toast('检查更新失败：网络不可用或 GitHub 无响应', 'err', 4500);
-      else if (r.hasUpdate) toast('发现新版本 v' + r.latest + '，顶栏已显示提示', 'ok', 4500);
-      else toast('已是最新版本 v' + r.current, 'ok', 3000);
+      if (!r.ok) toast(tr('检查更新失败：网络不可用或 GitHub 无响应'), 'err', 4500);
+      else if (r.hasUpdate) toast(trf('发现新版本 v{x}，顶栏已显示提示', { x: r.latest }), 'ok', 4500);
+      else toast(trf('已是最新版本 v{x}', { x: r.current }), 'ok', 3000);
     }
     if (r.ok && r.hasUpdate) showUpdateTip(r.latest, r.releases);
     return r;
   } catch (e) {
-    if (!silent) toast('检查更新失败：' + e.message, 'err', 4500);
+    if (!silent) toast(trf('检查更新失败：{x}', { x: e.message }), 'err', 4500);
     return null;
   }
 }
@@ -1705,23 +2728,23 @@ async function runCheckUpdate(btn) {
   btn.dataset.busy = '1';
 
   const oldText = btn.textContent;
-  btn.textContent = '检查中…';
+  btn.textContent = tr('检查中…');
   btn.disabled = true;
-  toast('正在连接 GitHub 检查更新…', '', 2000);
+  toast(tr('正在连接 GitHub 检查更新…'), '', 2000);
 
   try {
     const r = await checkUpdate(true);
     if (!r) {
-      toast('检查更新失败：无法连接 GitHub（可能是网络问题）', 'err', 5000);
+      toast(tr('检查更新失败：无法连接 GitHub（可能是网络问题）'), 'err', 5000);
     } else if (!r.ok) {
-      toast('检查更新失败：' + (r.error || '未知错误'), 'err', 5000);
+      toast(trf('检查更新失败：{x}', { x: (r.error || tr('未知错误')) }), 'err', 5000);
     } else if (r.hasUpdate) {
-      toast('发现新版本 v' + r.latest + '，顶栏已显示提示', 'ok', 5000);
+      toast(trf('发现新版本 v{x}，顶栏已显示提示', { x: r.latest }), 'ok', 5000);
     } else {
-      toast('已是最新版本 v' + r.current, 'ok', 3200);
+      toast(trf('已是最新版本 v{x}', { x: r.current }), 'ok', 3200);
     }
   } catch (e) {
-    toast('检查更新失败：' + (e && e.message ? e.message : e), 'err', 5000);
+    toast(trf('检查更新失败：{x}', { x: (e && e.message ? e.message : e) }), 'err', 5000);
   } finally {
     btn.textContent = oldText;
     btn.disabled = false;
@@ -1738,7 +2761,7 @@ async function waitScanDone(maxMs = 60000) {
     dots = (dots + 1) % 4;
     const el = $('#root-path');
     if (el && el.dataset.scanning === '1') {
-      el.title = '正在扫描' + '·'.repeat(dots);
+      el.title = tr('正在扫描') + '·'.repeat(dots);
     }
   }, 400);
   try {
@@ -1754,7 +2777,7 @@ async function waitScanDone(maxMs = 60000) {
       if (meta.scanning) continue;
       clearInterval(spin);
       if (meta.scanOk === false) {
-        toast('扫描失败：' + (meta.scanErr || '未知错误'), 'err', 6000);
+        toast(trf('扫描失败：{x}', { x: (meta.scanErr || tr('未知错误')) }), 'err', 6000);
         return false;
       }
       DATA = r;
@@ -1766,11 +2789,11 @@ async function waitScanDone(maxMs = 60000) {
       renderSide();
       renderGrid();
       curIdx = -1;
-      toast('已扫到 ' + (r.apps ? r.apps.length : 0) + ' 个快捷方式', 'ok', 3000);
+      toast(trf('已扫到 {n} 个快捷方式', { n: (r.apps ? r.apps.length : 0) }), 'ok', 3000);
       return true;
     }
     clearInterval(spin);
-    toast('扫描超时，请点「重新扫描快捷方式」再试', 'err', 5000);
+    toast(tr('扫描超时，请点「重新扫描快捷方式」再试'), 'err', 5000);
     return false;
   } finally {
     clearInterval(spin);
@@ -1855,7 +2878,7 @@ async function loadAbout() {
 function showFingerprint() {
   const t = $('#toast');
   t.className = 'toast show center';
-  t.innerHTML = '<span class="fp-wait">正在校验…</span>';
+  t.innerHTML = '<span class="fp-wait">' + tr('正在校验…') + '</span>';
 
   fetch('/api/fingerprint?online=1', { headers: { 'X-Menu-Key': '1' } })
     .then(r => r.json())
@@ -1864,11 +2887,11 @@ function showFingerprint() {
       let tail = '';
       const on = r.online || {};
       if (!on.ok) {
-        tail = '<span class="fp-wait">离线，未与远程基准比对</span>';
+        tail = '<span class="fp-wait">' + tr('离线，未与远程基准比对') + '</span>';
       } else if (on.match === true) {
-        tail = '<span class="fp-ok">与远程基准一致 · v' + (r.version || '') + '</span>';
+        tail = '<span class="fp-ok">' + trf('与远程基准一致 · v{x}', { x: r.version || '' }) + '</span>';
       } else {
-        tail = '<span class="fp-bad">与远程基准不一致（远程 ' + (on.expected || '?') + '）</span>';
+        tail = '<span class="fp-bad">' + trf('与远程基准不一致（远程 {x}）', { x: (on.expected || '?') }) + '</span>';
       }
       t.className = 'toast show center';
       t.innerHTML =
@@ -1882,7 +2905,7 @@ function showFingerprint() {
     .catch(() => {
       t.className = 'toast show center';
       t.innerHTML = '<button type="button" class="fp-close" title="关闭">✕</button>' +
-                    '<span class="fp-bad">读取校验码失败</span>';
+                    '<span class="fp-bad">' + tr('读取校验码失败') + '</span>';
       bindFpClose(t);
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => { t.className = 'toast'; }, 5000);

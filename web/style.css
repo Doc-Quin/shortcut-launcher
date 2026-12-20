@@ -148,8 +148,12 @@ body::after{
 /* 左侧分类 */
 .side{
   flex:0 0 176px;display:flex;flex-direction:column;
-  padding:18px 0 12px;border-right:1px solid var(--line);
-  background:linear-gradient(180deg, rgba(15,24,41,.72), rgba(9,15,26,.35));
+  padding:18px 0 12px;
+  /* 侧边栏自己的透明度/毛玻璃：--side-a / --side-blur（设置里可调） */
+  border-right:1px solid rgba(130,180,255,calc(.17 * var(--side-a,1)));
+  background:linear-gradient(180deg, rgba(15,24,41,calc(.72 * var(--side-a,1))), rgba(9,15,26,calc(.35 * var(--side-a,1))));
+  -webkit-backdrop-filter:blur(var(--side-blur,0px));
+  backdrop-filter:blur(var(--side-blur,0px));
 }
 .side-title{
   font:600 10px/1 "Consolas",monospace;letter-spacing:5px;color:var(--dim-2);
@@ -796,7 +800,7 @@ kbd{
 .sbtn.ghost{ background:rgba(255,255,255,.05); color:#b9cbe4; }
 .bghint{ font:500 11.5px/1.5 "Microsoft YaHei UI"; color:#6b80a0; margin-top:2px; }
 .srow{ display:flex; align-items:center; gap:12px; margin-top:14px; }
-.srow label{ width:52px; flex:0 0 auto; font:600 13px/1 "Microsoft YaHei UI"; color:#b9cbe4; }
+.srow label{ width:104px; min-width:104px; flex:0 0 auto; font:600 13px/1 "Microsoft YaHei UI"; color:#b9cbe4; }
 .srow input[type=range]{
   flex:1; height:4px; accent-color:#35e0ff; cursor:pointer;
 }
@@ -2550,3 +2554,291 @@ body.kbd-mode .card.is-active[data-sel="key"] .halo{
 .toast.center .fp-close:active{
   transform:scale(.94);
 }
+
+
+/* ============================================================
+   右键上下文菜单（呼出式）
+   ────────────────────────────────────────────────────────────
+   · 鼠标右键：菜单左上角对齐鼠标位置，边缘 clamps 到窗口内
+   · 键盘呼出（菜单键 / Shift+F10）：菜单居中在所选卡片上，
+     默认高亮「打开」，方向键切换、Enter 确认、Esc 关闭
+   · 外框：与卡片 halo 同款 —— 300% conic-gradient 圆旋转 + mask 环
+   · 高亮项：与侧栏 .side-item.on 一致的 accent 透明渐变衬底
+   ============================================================ */
+/* 右键菜单本体与设置里的常态演示共用同一套外观 —— 改这里两边一起变 */
+.ctx-box{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  gap:calc(2px * var(--card-scale,1));
+  min-width:calc(210px * var(--card-scale,1));
+  padding:calc(8px * var(--card-scale,1));
+  border-radius:var(--ctx-radius,14px);
+  background:rgba(10,17,29,var(--ctx-a,.92));
+  -webkit-backdrop-filter:blur(var(--ctx-blur,10px));
+  backdrop-filter:blur(var(--ctx-blur,10px));
+  box-shadow:0 20px 54px -16px #000, 0 0 26px -14px rgba(var(--accent-rgb,53,224,255),.55);
+  font-size:calc(13.5px * var(--card-scale,1));
+}
+#ctxMenu{
+  position:fixed;
+  z-index:120;
+  animation:ctxPop .14s ease-out;
+  transform-origin:top left;
+}
+#ctxMenu[hidden]{ display:none !important; }
+
+@keyframes ctxPop{
+  from{ opacity:0; transform:scale(.96); }
+  to  { opacity:1; transform:scale(1); }
+}
+
+.ctx-box .ctx-halo{
+  position:absolute;
+  inset:-3px;
+  padding:3px;
+  border-radius:calc(var(--ctx-radius,14px) + 3px);
+  -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite:exclude;
+  pointer-events:none;
+  z-index:9;
+  overflow:hidden;
+}
+.ctx-box .ctx-halo > b{
+  position:absolute;
+  left:50%; top:50%;
+  width:300%; height:300%;
+  margin-left:-150%; margin-top:-150%;
+  border-radius:50%;
+  background:conic-gradient(
+    #ff2d55, #ff8a00, #ffe600, #37ff6b,
+    #00e5ff, #4d7cff, #b14dff, #ff2d9e, #ff2d55);
+  animation:haloSpin 4.5s linear infinite;
+  will-change:transform;
+}
+
+.ctx-box .ctx-item{
+  position:relative;
+  z-index:2;
+  display:block;
+  width:100%;
+  border:0;
+  background:transparent;
+  color:#dce9fb;
+  font:inherit;
+  line-height:1.4;
+  text-align:left;
+  white-space:nowrap;
+  cursor:pointer;
+  padding:calc(9px * var(--card-scale,1)) calc(13px * var(--card-scale,1));
+  border-radius:calc(var(--ctx-radius,14px) * .55);
+  transition:background .12s ease;
+}
+.ctx-box .ctx-item:hover{ background:rgba(255,255,255,.06); }
+.ctx-box .ctx-item.on{
+  color:#fff;
+  background-image:linear-gradient(100deg,
+    rgba(var(--accent-rgb,53,224,255),.36) 0%,
+    rgba(var(--accent-rgb,53,224,255),.11) 24%,
+    rgba(var(--accent-rgb,53,224,255),.30) 46%,
+    rgba(var(--accent-rgb,53,224,255),.09) 70%,
+    rgba(var(--accent-rgb,53,224,255),.36) 100%);
+  background-size:320% 100%;
+  animation:rgbFlow calc(var(--rgb-mul,1) * 6s) linear infinite;
+  box-shadow:inset 0 0 22px rgba(90,160,255,.14);
+  text-shadow:0 1px 4px rgba(0,0,0,.7);
+}
+
+
+/* ============================================================
+   设置 · 菜单框的常态演示
+   就是一个不占事件的小号右键菜单，用的变量和真菜单完全一样
+   （--ctx-a / --ctx-blur / --ctx-radius / --card-scale），
+   拖滑杆时 CSS 变量一变它立刻跟着变，不用打开真菜单。
+   底下的彩色渐变是给毛玻璃/透明度当背景参照用的。
+   ============================================================ */
+.ctx-demo{
+  position:relative;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  margin:8px 0 12px;
+  padding:26px 18px;
+  border-radius:12px;
+  overflow:hidden;
+  background-color:#1b2436;
+  background-image:url("/presets/bg-anime.jpg");
+  background-size:cover;
+  background-position:center;
+  background-repeat:no-repeat;
+}
+.ctx-demo .ctx-box{ pointer-events:none; }
+.ctx-demo .ctx-item{ pointer-events:none; }
+
+
+/* ============================================================
+   演示只在设置栏打开时跑动画（.live 由 openSheet / closeSheet 切）
+   ============================================================ */
+.ctx-demo .ctx-halo > b{ animation:none; }
+.ctx-demo .ctx-item.on{ animation:none; }
+.ctx-demo.live .ctx-halo > b{ animation:haloSpin 4.5s linear infinite; }
+.ctx-demo.live .ctx-item.on{ animation:rgbFlow calc(var(--rgb-mul,1) * 6s) linear infinite; }
+
+
+/* ================= 彩蛋：超级酷炫！ =================
+   .cool-txt 由 JS 打在「有直接文本」的元素上（含动态新增节点）。
+   开启后全局文字走 RGB 流光 + 加粗；关掉立刻恢复。 */
+/* 无缝循环：渐变色板重复两遍（200% 宽），背景位置 0% → 100%
+   恰好滑过一个周期；循环回绕时画面完全一致，不会「最后一截全收起来消失」。 */
+body.cool .cool-txt{
+  background-image:linear-gradient(90deg,#ff2d55,#ff8a00,#ffe600,#37ff6b,#00e5ff,#4d7cff,#b14dff,#ff2d9e,#ff2d55,#ff8a00,#ffe600,#37ff6b,#00e5ff,#4d7cff,#b14dff,#ff2d9e,#ff2d55) !important;
+  background-size:200% 100% !important;
+  background-repeat:repeat !important;
+  -webkit-background-clip:text !important;
+  background-clip:text !important;
+  -webkit-text-fill-color:transparent !important;
+  color:transparent !important;
+  font-weight:800 !important;
+  animation:coolFlow 4s linear infinite !important;
+}
+@keyframes coolFlow{
+  0%{ background-position:0% 50%; }
+  100%{ background-position:100% 50%; }
+}
+body.cool input, body.cool textarea{
+  font-weight:800 !important;
+}
+
+
+/* ============================================================
+   顶栏 · 迷你播放器（音乐名 + 播放/暂停，按钮 RGB 流转）
+   ============================================================ */
+.nowplaying{
+  position:absolute;
+  left:calc(50% + 146px);
+  top:50%;
+  transform:translateY(-50%);
+  display:flex;
+  align-items:center;
+  gap:10px;
+  z-index:4;
+}
+.nowplaying[hidden]{ display:none !important; }
+.np-btn{
+  position:relative;
+  width:30px; height:30px; padding:0;
+  border:none; border-radius:50%;
+  background:rgba(255,255,255,.07);
+  color:#cfe6ff;
+  display:grid; place-items:center;
+  cursor:pointer;
+  flex:0 0 auto;
+}
+.np-btn .np-halo{
+  position:absolute;
+  inset:-3px;
+  padding:2px;
+  border-radius:50%;
+  overflow:hidden;
+  pointer-events:none;
+  -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite:exclude;
+}
+.np-btn .np-halo > b{
+  position:absolute; left:50%; top:50%;
+  width:300%; height:300%;
+  margin-left:-150%; margin-top:-150%;
+  border-radius:50%;
+  background:conic-gradient(#ff2d55,#ff8a00,#ffe600,#37ff6b,#00e5ff,#4d7cff,#b14dff,#ff2d9e,#ff2d55);
+  animation:haloSpin 4.5s linear infinite;
+  will-change:transform;
+}
+/* 暂停时保持静态：只在「正在播放」时转 */
+.np-btn:not(.playing) .np-halo > b{ animation-play-state:paused; }
+.np-ico{ position:relative; z-index:1; width:16px; height:16px; fill:currentColor; }
+.np-btn .np-pause{ display:none; }
+.np-btn.playing .np-play{ display:none; }
+.np-btn.playing .np-pause{ display:block; }
+.np-name{
+  max-width:220px;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font:600 13px/1 "Microsoft YaHei UI",sans-serif;
+  color:#cfe6ff;
+  text-shadow:0 0 10px rgba(120,200,255,.25);
+}
+
+
+/* 音乐名循环滚动（只在文字超出时滚） + 超级酷炫关联 */
+.np-name{ display:inline-block; vertical-align:middle; }
+.np-name .np-track{ display:inline-flex; align-items:center; white-space:nowrap; }
+.np-name:not(.marquee) .np-txt + .np-txt{ display:none; }
+.np-name.marquee .np-txt{ padding-right:36px; }
+.np-name.marquee .np-track{ animation:npMarquee var(--np-dur,10s) linear infinite; will-change:transform; }
+@keyframes npMarquee{
+  0%{ transform:translateX(0); }
+  100%{ transform:translateX(-50%); }
+}
+body.cool .np-btn .np-ico{ fill:url(#coolGrad) !important; }
+
+
+/* ============ 音乐波形（音频可视化） ============ */
+.np-wave{
+  width:110px; height:30px;
+  display:block; flex:0 0 auto;
+  margin-left:30px;           /* 曲名和波形之间留个气口 */
+}
+.np-wave[hidden]{ display:none !important; }
+
+
+/* ============ 波形演示（设置栏里的静态对照） ============ */
+.ctx-demo.wave-demo{
+  padding:16px 18px;
+  background:none;
+}
+.wave-demo canvas{
+  display:block;
+  width:100%;
+  height:64px;
+}
+.wave-demo.is-off canvas{ opacity:.3; }
+
+/* ---------- 英文标签宽度 / 侧栏溢出 / 星期方块修复 ---------- */
+html[lang="en"] .srow label{ width:104px !important; line-height:1.3; }
+html[lang="en"] .side-item{ letter-spacing:0 !important; padding-left:12px !important; padding-right:12px !important; }
+.side-items{ overflow-x:hidden; }
+/* 彩蛋模式下星期方块保持白底黑字，不被渐变文字吃掉 */
+body.cool .wd-badge.cool-txt{
+  background-image:none !important;
+  -webkit-background-clip:border-box !important;
+  background-clip:border-box !important;
+  -webkit-text-fill-color:transparent !important;
+  color:transparent !important;
+  animation:none !important;
+  font-weight:400 !important;
+  -webkit-text-stroke:0 !important;
+  text-shadow:none !important;
+  position:relative;
+}
+body.cool .wd-badge.cool-txt::after{
+  content:attr(data-ch);
+  -webkit-text-stroke:0 !important;
+  text-shadow:none !important;
+  position:absolute; inset:0;
+  display:grid; place-items:center;
+  line-height:1;
+  font-weight:800;
+  background-image:linear-gradient(90deg,#ff2d55,#ff8a00,#ffe600,#37ff6b,#00e5ff,#4d7cff,#b14dff,#ff2d9e,#ff2d55,#ff8a00,#ffe600,#37ff6b,#00e5ff,#4d7cff,#b14dff,#ff2d9e,#ff2d55);
+  background-size:200% 100%;
+  background-repeat:repeat;
+  -webkit-background-clip:text;
+  background-clip:text;
+  -webkit-text-fill-color:transparent;
+  color:transparent;
+  animation:coolFlow 4s linear infinite;
+}
+.wd-badge{ font-size:16px !important; }
+.srow label.switch{ width:46px !important; min-width:46px !important; flex:0 0 46px !important; }

@@ -32,3 +32,7 @@ Start-Process "ie4uinit.exe" -ArgumentList "-show" -WindowStyle Hidden -Wait -Er
 Write-Host "已创建: $lnk" -ForegroundColor Green
 Write-Host "  图标: $ico"
 Write-Host "如果桌面还是纸张图标，按 F5 刷新或注销重登一次。"
+# 给快捷方式写 AppUserModelID —— 窗口声明的 AppUserModelID=YG.LaunchMenu.1 必须能在
+# 快捷方式上找到，任务栏才会显示我们自己的图标，而不是 python.exe 的图标。
+$aumidScript = Join-Path $here "tools\set-aumid.ps1"
+if (Test-Path -LiteralPath $aumidScript) { & $aumidScript }
