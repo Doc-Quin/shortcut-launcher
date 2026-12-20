@@ -2,6 +2,30 @@
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。改它，左上角、设置面板、`/api/apps` 一起变，不需要改别处。
 
+### v1.8.7 — 任务管理器名称与图标、维护·修复图标、文案与层级（2026-12-20）
+
+**任务管理器里的名字与图标**
+
+- 启动器改为跑 Python 解释器的一份副本 `launchmenu.exe`：复制 python.exe，把版本资源里的 FileDescription / ProductName 换成「启动菜单」，再换上手柄图标（`web/icon.ico`）
+- 任务管理器「进程」页的应用名与图标取自 exe 的版本资源与图标，现在显示成「启动菜单」+ 手柄图标，不再是「Python」+ Python 图标
+- `启动菜单.vbs` 首选 `C:\Program Files\Python310\launchmenu.exe`，找不到再回退 `python.exe`
+- 新增 `tools/make-app-exe.py` 一键重建这份 exe；Python 重装或升级后跑一次
+- 旧文件名会被 Windows 图标缓存钉住（改写后仍显示旧图标，`SHChangeNotify` 和 `ie4uinit -show` 都清不掉），换文件名才起效
+- 试过 `pythonw.exe`：WebView2 壳需要真实控制台，换成 pythonw 后窗口不可见、任务管理器里也没有条目 —— 不用
+
+**设置 · 维护**
+
+- 新增「维护」分区：点一下「修复图标」，一次做完：检查/重建 `launchmenu.exe` → 重写桌面与任务栏快捷方式的 AppUserModelID → 补齐 `%LOCALAPPDATA%\StartMenu\launchmenu.ico` → `ie4uinit.exe -show` 刷新图标缓存
+- 后端 `POST /api/fix-icon`；返回 steps 与 errors，前端按结果给 toast
+- 任务栏或任务管理器图标变回默认时点一下
+
+**界面文案与层级**
+
+- 彩蛋分区标题改成「彩蛋！」，标题常驻 RGB 流光加粗（不随彩蛋开关变化）
+- 音乐分区加上一级标题「音乐」，功能行标签「音乐栏」（EN：Music / Music bar）
+- 排序提示去掉「拼音」：改成「按名称 A-Z 排序」
+- 彩蛋模式下侧边栏选中分类的计数不再被深色底裁掉（双层背景：上层渐变给字，下层深色给药丸底）
+
 ### v1.8.6 — 右键菜单、音乐与波形、彩蛋、中英文（2026-12-20）
 
 **右键上下文菜单**

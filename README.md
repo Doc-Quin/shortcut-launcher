@@ -91,7 +91,7 @@ pip install pywebview
 ```
 
 没有 Node、没有 Electron、没有前端构建步骤。
-双击 `启动菜单.vbs` 即可（或给它建个桌面快捷方式）。
+双击 `启动菜单.vbs` 即可（或给它建个桌面快捷方式）。要让它显示成「启动菜单」而不是 Python，先跑一次 `python tools\make-app-exe.py`（设置 → 维护 → 修复图标 也会做）。
 
 重复启动不会开第二个窗口：已有实例会把原窗口唤到前面。
 
@@ -114,12 +114,13 @@ pip install pywebview
 - **卡片**：透明度、模糊、圆角（0–80px）、尺寸（80%–150%）、是否显示名称
 - **RGB 流动速度**：五档
 - **界面字号**：四档
-- **排序**：常用优先（开关）。开着时按你实际点开的次数排，并在你点开某个程序时把它顶到第一位；关掉就是名称拼音序。**你排好的顺序会保留**，关掉再打开不会丢
+- **排序**：常用优先（开关）。开着时按你实际点开的次数排，并在你点开某个程序时把它顶到第一位；关掉就是名称 A-Z 排序。**你排好的顺序会保留**，关掉再打开不会丢
 - **侧边栏**：透明度、模糊
 - **菜单框**：右键菜单的透明度、模糊、圆角（带实时预览）
 - **语言**：中文 / English
 - **彩蛋**：「超级酷炫！」全局文字 RGB 流光加粗
 - **音乐**：开关、音量、曲目路径（选择文件或恢复内置默认）、波形条数、灵敏度、波形RGB
+- **维护**：修复图标（任务栏或任务管理器图标变回默认时点一下）
 - **重置**：恢复默认设置
 - **操作**：重新扫描、打开文件夹、退出
 
@@ -142,10 +143,11 @@ pip install pywebview
 build.ps1              扫描文件夹、提取图标 → data\apps.json
 launcher.py            本地 HTTP 服务（端口 47823 起）+ WebView2 窗口 + 启动程序
 rebuild.ps1            改完 build.ps1 用它跑（自动补 BOM）
-启动菜单.vbs           用 python 启动（控制台由程序自己隐藏）
+启动菜单.vbs           启动 launcher.py（优先用同目录的 launchmenu.exe）
 web/                   界面（HTML/CSS/JS）+ 内置壁纸
 web/music/             内置默认曲目
 tools/set-aumid.ps1    给桌面/任务栏快捷方式写 AppUserModelID（任务栏图标用）
+tools/make-app-exe.py  把 Python 解释器复制成 launchmenu.exe 并改名字/图标（任务管理器显示用）
 data/                  运行时生成：apps.json、icons\、ui.json、library.json、launcher.log、launcher.prev.log
 ```
 
@@ -181,7 +183,7 @@ MIT
 
 ## 版本
 
-当前 **v1.8.6**。完整变更记录在 [docs/VERSIONS.md](docs/VERSIONS.md)，每个版本的改动、原因和踩过的坑都记在里面。
+当前 **v1.8.7**。完整变更记录在 [docs/VERSIONS.md](docs/VERSIONS.md)，每个版本的改动、原因和踩过的坑都记在里面。
 
 版本号是单一来源：`launcher.py` 的 `APP_VERSION`。发版前跑一次：
 

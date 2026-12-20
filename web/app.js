@@ -91,10 +91,18 @@ const EN = {
   '开启后波形为 RGB 流光；超级酷炫开启时自动跟随': 'Rainbow waveform when on; follows Cool mode automatically',
   '选择…': 'Choose…',
   '默认': 'Default',
+  '维护': 'Maintenance',
+  '修复图标': 'Repair icon',
+  '任务栏或任务管理器图标变回默认时点一下：重建启动器本体、重写快捷方式标识、刷新图标缓存': 'Shows the default icon again? Click to rebuild the launcher exe, rewrite shortcut IDs and refresh the icon cache.',
+  '图标已修复': 'Icon repaired',
+  '修复未完成：': 'Repair incomplete: ',
+  '修复失败：': 'Repair failed: ',
+  '未知错误': 'Unknown error',
   '重置': 'Reset',
   '恢复默认设置': 'Restore default settings',
   '把全部设置恢复到默认值（背景、样式、语言、音乐等）': 'Resets all settings to defaults (background, styles, language, music, …)',
   '背景音乐开关（默认关闭）': 'Background music (off by default)',
+  '音乐栏': 'Music bar',
   '音量实时生效、播放中可调；路径栏可手动输入，或点「选择…」浏览音乐文件': 'Volume applies live while playing; type a path or pick a music file with Choose…',
   '默认曲目（内置），或粘贴音乐文件路径后回车': 'Built-in track, or paste a music file path then press Enter',
   '找不到该路径，已回退内置曲目（粘贴新路径后回车）': 'Path not found — fell back to the built-in track (paste a new path and press Enter)',
@@ -158,7 +166,7 @@ const EN = {
   '· 更新只提示，不会自动下载': '· Updates are notification only',
   '排序': 'Sorting',
   '常用优先': 'Most used first',
-  '开启后：用得多的排前面，其余按名称首字母（中文按拼音）': 'Most-used first; the rest by name (pinyin for Chinese)',
+  '开启后：用得多的排前面，其余按名称 A-Z 排序': 'Most-used first; the rest sorted A-Z',
   'RGB 流动速度': 'RGB flow speed',
   '影响顶栏、状态栏、侧栏、卡片、logo 上所有流动效果': 'Affects all flowing RGB effects on the top bar, status bar, sidebar, cards and logo',
   '界面字号': 'UI size',
@@ -171,6 +179,7 @@ const EN = {
   '项目主页': 'Project page',
   '语言': 'Language',
   '彩蛋': 'Easter egg',
+  '彩蛋！': 'Easter egg!',
   '超级酷炫！': 'SUPER COOL!',
   '开启后全局文字 RGB 流光加粗': 'All text becomes flowing RGB and bold',
 
@@ -200,7 +209,7 @@ const EN = {
   '导入失败': 'Import failed',
   '背景已切换': 'Background changed',
   '已恢复默认背景': 'Default background restored',
-  '按名称首字母': 'By name',
+  '按名称 A-Z 排序': 'Sort A-Z',
   '展开侧栏': 'Expand sidebar',
   '收起侧栏': 'Collapse sidebar',
   '正在按这个文件夹扫描…': 'Scanning this folder…',
@@ -844,6 +853,21 @@ function bindMusic() {
     const a = _musicEl();
     if (a.paused) playMusic(); else { a.pause(); saveNow(MUSIC_KEY.playing, '0'); }
   };
+}
+
+/* 修复图标：任务栏 / 任务管理器图标变回默认时的善后 */
+async function fixIcon() {
+  const btn = $('#fix-icon');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api('/api/fix-icon', { method: 'POST', body: '{}' });
+    if (r && r.ok) toast(tr('图标已修复'));
+    else toast(tr('修复未完成：') + ((r && r.errors || []).join('；') || tr('未知错误')));
+  } catch (e) {
+    toast(tr('修复失败：') + (e && e.message ? e.message : String(e)));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 /* 恢复默认设置：清掉本应用写入的全部设置（localStorage + ui.json）后重载 */
@@ -1992,6 +2016,9 @@ function bindSheet() {
   const rs = $('#op-reset');
   if (rs) rs.onclick = resetAllSettings;
 
+  const fx = $('#fix-icon');
+  if (fx) fx.onclick = fixIcon;
+
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !$('#sheet-mask').hidden) {
       e.preventDefault();
@@ -2510,7 +2537,7 @@ function bindSortOpt() {
 
     const cur = curGroup;
     selectGroup(cur, true);
-    toast(trf('排序 · {x}', { x: checked ? tr('常用优先') : tr('按名称首字母') }), 'ok', 1400);
+    toast(trf('排序 · {x}', { x: checked ? tr('常用优先') : tr('按名称 A-Z 排序') }), 'ok', 1400);
   };
 
   // change 在某些环境（含 WebView2 的某些版本）点 label 不一定触发，

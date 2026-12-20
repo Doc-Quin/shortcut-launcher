@@ -2842,3 +2842,31 @@ body.cool .wd-badge.cool-txt::after{
 }
 .wd-badge{ font-size:16px !important; }
 .srow label.switch{ width:46px !important; min-width:46px !important; flex:0 0 46px !important; }
+
+/* 彩蛋：选中分类的数字别被深色底裁掉——底层渐变给字，下层深色still做药丸底 */
+body.cool .side-item.on .cnt{
+  background-image:linear-gradient(90deg,#ff2d55,#ff8a00,#ffe600,#37ff6b,#00e5ff,#4d7cff,#b14dff,#ff2d9e,#ff2d55,#ff8a00,#ffe600,#37ff6b,#00e5ff,#4d7cff,#b14dff,#ff2d9e,#ff2d55), linear-gradient(rgba(3,12,20,.62), rgba(3,12,20,.62)) !important;
+  background-size:200% 100%, 100% 100% !important;
+  background-repeat:repeat, no-repeat !important;
+  background-color:transparent !important;
+  -webkit-background-clip:text, border-box !important;
+  background-clip:text, border-box !important;
+  -webkit-text-fill-color:transparent !important;
+  color:transparent !important;
+  text-shadow:none !important;
+  animation:coolFlow 4s linear infinite !important;
+}
+
+/* 彩蛋区标题：常态 RGB 流光加粗，不随彩蛋开关变化 */
+.sbtitle.egg-title{
+  display:inline-block;
+  background-image:linear-gradient(90deg,#ff2d55,#ff8a00,#ffe600,#37ff6b,#00e5ff,#4d7cff,#b14dff,#ff2d9e,#ff2d55,#ff8a00,#ffe600,#37ff6b,#00e5ff,#4d7cff,#b14dff,#ff2d9e,#ff2d55);
+  background-size:200% 100%;
+  background-repeat:repeat;
+  -webkit-background-clip:text;
+  background-clip:text;
+  -webkit-text-fill-color:transparent;
+  color:transparent;
+  font-weight:800;
+  animation:coolFlow 4s linear infinite;
+}

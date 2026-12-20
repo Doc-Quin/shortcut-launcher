@@ -5,8 +5,8 @@
 ## 架构
 
 ```
-启动游戏菜单.vbs
-  └─ pythonw launcher.py
+启动菜单.vbs
+  └─ launchmenu.exe launcher.py
        ├─ ThreadingHTTPServer  →  端口 47823 起（占用则 +1）
        │    ├─ GET  /              →  web/index.html
        │    ├─ GET  /icons/<hash>  →  data/icons/<hash>.png（缓存 1 天）
@@ -32,6 +32,7 @@
 | `web/style.css` | 全部样式 | 用 `:root` 变量，别散落硬编码 |
 | `make-icon.ps1` | 生成 `icon.ico` | 一般不用动 |
 | `tools/set-aumid.ps1` | 给桌面/任务栏快捷方式写 AppUserModelID | **必须 UTF-8 with BOM**，PS5.1 按 GBK 读会炸 |
+| `tools/make-app-exe.py` | 生成 `launchmenu.exe`（Python 解释器副本：改名 + 换图标） | 改完 exe 资源要重新跑；路径换代后 Windows 图标缓存会钉住旧图标 |
 | `web/music/` | 内置默认曲目（mp3） | 换曲改 launcher.py 的 `MUSIC_DEF` |
 
 ## 一次点击的完整链路
@@ -88,6 +89,15 @@ def classify(app):
 | 音乐 | launcher.py `music_meta()/pick_music_dialog()/_serve_music()` + app.js `applyMusic/bindMusic` | `/api/music` 支持 Range；路径无效回退内置曲目 |
 | 波形 | app.js `_waveInit/_waveDraw/_waveDemo*` | AnalyserNode → 逐条 fillRect；演示是合成波形，不依赖音频 |
 | 彩蛋 / 语言 | style.css `body.cool .cool-txt` + app.js `applyLang/applyCool/markCool` | `localizeDom` 用 WeakMap 存中文原文，支持切回 |
+
+## v1.8.7 新增模块
+
+| 模块 | 位置 | 说明 |
+| --- | --- | --- |
+| 启动器本体 | `tools/make-app-exe.py` → `launchmenu.exe` | 复制 python.exe，改版本资源 FileDescription/ProductName 为「启动菜单」，换 exe 图标；任务管理器按 exe 版本资源显示名字和图标 |
+| 修复图标 | launcher.py `repair_icon()` + `POST /api/fix-icon` | 重建 launchmenu.exe → 跑 set-aumid → 补 ico → ie4uinit -show；前端「设置 → 维护」按钮 |
+| 彩蛋区标题 | style.css `.sbtitle.egg-title` | 常驻 RGB 流光，不随彩蛋开关变化 |
+| 侧栏计数渐变 | style.css `body.cool .side-item.on .cnt` | 双层背景 + background-clip:text, border-box，深色药丸底与渐变字共存 |
 
 ## 踩坑清单（都是真踩过的）
 
@@ -121,125 +131,12 @@ def classify(app):
 17. **`wintypes.byref` 不存在**，用 `ctypes.byref`。
 18. **无头 CDP 下 `requestAnimationFrame` 在隐藏页不触发**。布局测量（如跑马灯宽度）用同步 `offsetWidth`；验证动画帧可手动调 `_waveDraw(performance.now())`。
 19. **`globalCompositeOperation='destination-in'` 在无头合成里会把画布抹成全透明**。波形改成一整条线性渐变 + 每条 `fillRect`，视觉等价且可测。
-20. **PowerShell 里内联 `node -e` 带中文/引号极易炸**。写独立 `.js` 文件再 `node` 跑；替换含 `# DEVELOPMENT
-
-给想改代码的人看的。读完这页你应该知道：一次点击是怎么变成「程序真的起来了」的，以及哪几处最容易踩坑。
-
-## 架构
-
-```
-启动游戏菜单.vbs
-  └─ pythonw launcher.py
-       ├─ ThreadingHTTPServer  →  端口 47823 起（占用则 +1）
-       │    ├─ GET  /              →  web/index.html
-       │    ├─ GET  /icons/<hash>  →  data/icons/<hash>.png（缓存 1 天）
-       │    ├─ GET  /api/apps      →  data/apps.json + 实时分组
-       │    ├─ POST /api/launch    →  os.startfile + 记录进程基线
-       │    ├─ POST /api/proc-status → 进程快照差，判断是否真起来了
-       │    └─ ...
-       └─ subprocess: msedge --app=http://127.0.0.1:PORT
-```
-
-**为什么不用 Electron**：只是要个窗口装网页，Edge 的 `--app` 模式已经能做到无地址栏，省掉一整个 Node 依赖树。
-
-**为什么不用 HttpListener**：非管理员要配 URL ACL，`ThreadingHTTPServer` 免配置。
-
-## 文件职责
-
-| 文件 | 职责 | 改动注意 |
-| --- | --- | --- |
-| `build.ps1` | 扫目录、提图标、生成 `apps.json` | **改完必须跑 `rebuild.ps1`**（补 BOM） |
-| `rebuild.ps1` | 给 build.ps1 补 UTF-8 BOM → 语法校验 → 执行 | 纯 ASCII，不要加中文 |
-| `launcher.py` | HTTP 服务、启动、进程检测、配置读写 | 改完重启 |
-| `web/app.js` | 渲染、交互、设置逻辑 | 常量必须定义在文件**顶部** |
-| `web/style.css` | 全部样式 | 用 `:root` 变量，别散落硬编码 |
-| `make-icon.ps1` | 生成 `icon.ico` | 一般不用动 |
-| `tools/set-aumid.ps1` | 给桌面/任务栏快捷方式写 AppUserModelID | **必须 UTF-8 with BOM**，PS5.1 按 GBK 读会炸 |
-| `web/music/` | 内置默认曲目（mp3） | 换曲改 launcher.py 的 `MUSIC_DEF` |
-
-## 一次点击的完整链路
-
-```
-用户双击卡片
-  → POST /api/launch {id}
-      ├─ proc_names() 取当前进程名集合，存进 STATE["launch_baseline"]
-      ├─ os.startfile(lnk 或 exe 或 url)
-      └─ 返回 {ok, exe}
-  → 前端每 300ms 轮询 POST /api/proc-status
-      ├─ proc_names() 再取一次
-      ├─ now - baseline 去掉 python/pythonw/tasklist/conhost
-      └─ 非空 → {running: true, new: [...]}
-  → 前端收到 running=true 才把卡片切到 .done（打勾）
-```
-
-**为什么这么绕**：`os.startfile` 只是「叫 Shell 去开」，开了没开成功它不管。GitHub Desktop 那种如果已经在跑，Shell 只是把窗口切到前台，进程没新增——所以要靠基线差判断。`target.exe` 名兜底，因为有些程序启动后会 fork 子进程。
-
-## 分类实现
-
-```python
-def classify(app):
-    sub = app["sub"]              # 由 build.ps1 写入：一级子文件夹名，根目录为空串
-    if not sub:
-        return "other"            # 根目录 → 其他
-    return DIR_ALIAS.get(sub) or ("dir:" + sub)
-```
-
-`DIR_ALIAS` 把常见文件夹名映射到内置 key（拿到对应的配色主题），不认识的用 `dir:名称` 自成分类，`label_of()` 显示时剥掉前缀。
-
-**别加关键词兜底**。之前加过一版（按 exe 名猜），结果「游戏」和「dir:游戏」重复出现，用户也分不清哪个才是权威。
-
-## 数据文件
-
-| 文件 | 内容 | 谁写 |
-| --- | --- | --- |
-| `data/apps.json` | 扫描结果（名称、路径、target、图标、sub、kind） | build.ps1 |
-| `data/icons/*.png` | 256×256 图标，文件名 = path 的 md5 前 10 位 | build.ps1 |
-| `data/ui.json` | 界面设置（背景、卡片、字号、速度） | launcher.py |
-| `data/library.json` | 快捷方式库根路径 | launcher.py |
-| `data/launcher.log` | 运行日志 | launcher.py |
-
-**`ui.json` 只管界面，库路径在 `library.json`**——混在一起会让「换机器」这件事变得含糊：界面设置该跟着走，路径不该。
-
-## v1.8.6 新增模块
-
-| 模块 | 位置 | 说明 |
-| --- | --- | --- |
-| 右键菜单 | app.js `openCtxMenu/closeCtxMenu/ctxActivate` + index.html `#ctxMenu` | 鼠标右键贴指针；Enter / 菜单键居中；菜单与设置里的演示共用 `.ctx-box` |
-| 管理员启动 | launcher.py `launch_admin()` + `POST /api/launch-admin` | `ShellExecuteW(None,"runas",...)`，code>32 算失败，1223 = 用户取消 |
-| 单实例 | launcher.py `main()` 预检 + `POST /api/activate` | 扫完 47823–47862 找 `is_our_launcher()` 同名目录实例 → `activate_existing()` → return |
-| 唤出窗口 | launcher.py `bring_to_front()` | 先 `_JS_API._win.restore()`（UI 线程），失败才回退 `ShowWindow` |
-| 音乐 | launcher.py `music_meta()/pick_music_dialog()/_serve_music()` + app.js `applyMusic/bindMusic` | `/api/music` 支持 Range；路径无效回退内置曲目 |
-| 波形 | app.js `_waveInit/_waveDraw/_waveDemo*` | AnalyserNode → 逐条 fillRect；演示是合成波形，不依赖音频 |
-| 彩蛋 / 语言 | style.css `body.cool .cool-txt` + app.js `applyLang/applyCool/markCool` | `localizeDom` 用 WeakMap 存中文原文，支持切回 |
-
-## 踩坑清单（都是真踩过的）
-
-### PowerShell
-
-1. **`build.ps1` 必须带 UTF-8 BOM**。PS 5.1 读无 BOM 的 UTF-8 会按 GBK 解码，中文注释直接 ParserError。所以改完就跑 `rebuild.ps1`。
-2. **变量名大小写不敏感**。`$Root`（根目录）和 `$root`（Steam 路径）会互相覆盖，后者把前者冲掉导致 `Get-Item ''` 报错。Steam 那个已经改名 `$steamPath`。
-3. **`Get-ChildItem -Recurse` 会扫到第三层**，分类就乱了。必须手写两层循环。
-
-### JavaScript
-
-4. **`const` 定义在文件末尾 = TDZ 炸**。`boot()` 在文件前部执行，访问还没初始化的 `const` 会抛 `ReferenceError`，而这个错误被 async 链吞掉，表现是「页面卡在加载动画」。`WEEK_PATHS`、`SIDE_KEY`、`SHOWNAME_KEY` 都因为这个挪到了第一行。
-5. **`persistSetting` 里别写 `window.persistSetting`**。曾经批量替换把函数体内部的 `localStorage.setItem` 换成了 `persistSetting` 自己，无限递归，拖滑杆直接卡死。现在有 350ms 防抖。
-6. **`img` 不要 `loading="lazy"`**。卡片是一次性插进 DOM 的，Chromium 对「刚插入、不在生命周期检查点」的 lazy 图可能既不请求也不报错，结果整屏显示首字母兜底。改 `decoding="async"`。
-
-### CSS
-
-7. **`align-items: center` 会让 `text-align: right` 失效**。flex 列里子元素只有内容宽度，没有可对齐的余量。要右对齐得先 `align-items: stretch`。
-8. **`.card .fallback` 必须默认 `display: none`**，只在 `.noicon` 时 `display: grid`。否则图标加载慢的时候会看到「图标位置空着但首字母压在上面」。
-9. **`transform: translateX(...)` 会覆盖整套 transform**。`.clock` 原本靠 `translate(-50%,-50%)` 定位，加个 `translateX(24px)` 补偿就丢了垂直居中，时钟沉到底部。要合并写 `translate(calc(-50% + 24px), -50%)`。
-10. **`width: 0` 收不掉 flex 子项**，得同时 `flex: 0 0 0`。
-
-### 浏览器 / 缓存
-
-11. **Edge `--app` 会缓存 JS/CSS**。改完看不到效果，先杀 Edge → 清 `.edge-profile\Default\{Cache,Code Cache,GPUCache}` → 再启动。`_serve_file` 已经把静态资源设成 `no-store`。
-12. **`.edge-profile` 的 SingletonLock 残留**会让 Edge 起来就退，日志显示「Edge 已退出，关闭服务」。删 `Singleton*` 三个文件即可。
- 的字面量时用函数形式当第二参数（`$` 会被展开）。
+20. **PowerShell 里内联 `node -e` 带中文/引号极易炸**。写独立 `.js` 文件再 `node` 跑；替换含 `` `$` `` 的字面量时用函数形式当第二参数（`$` 会被展开）。
 21. **改混 CRLF/LF 的文件要兼容两种换行匹配**：`s.includes(old) || s.includes(old.replace(/\n/g,'\r\n'))`，否则锚点 MISS。
 22. **无头验证前先 `/api/ping`**。用户关窗口服务会退出，探针报 `xxx is not defined` 是假象。
+23. **任务管理器应用图标按路径缓存**。改完 exe 图标后同一路径仍显示旧图标（`SHChangeNotify` 与 `ie4uinit -show` 都清不掉），只能换文件名（`launchmenu.exe`）。
+24. **任务管理器进程页的组名 = exe 版本资源的 FileDescription**（子行 = 窗口标题），图标 = exe 自己图标；复制 python.exe 后必须同时改版本文字与图标才显示成「启动菜单」。
+25. **VBS 文件是 UTF-16LE**。用 `[IO.File]::ReadAllText(..., Unicode)` / `WriteAllText(..., Unicode)` 读写；按 UTF-8 读会写坏文件（实测把整个文件变成 U+FFFD，只能用 git checkout 恢复）。
 
 ## 怎么加一个新设置项
 

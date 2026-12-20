@@ -195,6 +195,101 @@ $owner.Close()
         return ""
 
 
+# ============ 修复图标（任务栏 / 任务管理器）============
+def _exe_description(path: str) -> str:
+    """读 PE 版本资源里的 FileDescription（读不到返回空串）。"""
+    try:
+        ver = ctypes.WinDLL("version")
+        size = ver.GetFileVersionInfoSizeW(path, None)
+        if not size:
+            return ""
+        buf = ctypes.create_string_buffer(size)
+        if not ver.GetFileVersionInfoW(path, 0, size, buf):
+            return ""
+        trans = ctypes.c_void_p()
+        ln = ctypes.c_uint32(0)
+        if not ver.VerQueryValueW(buf, "\\VarFileInfo\\Translation", ctypes.byref(trans), ctypes.byref(ln)):
+            return ""
+        w = ctypes.cast(trans, ctypes.POINTER(ctypes.c_uint16))
+        key = "\\StringFileInfo\\%04x%04x\\FileDescription" % (w[0], w[1])
+        vp = ctypes.c_void_p()
+        vl = ctypes.c_uint32(0)
+        if not ver.VerQueryValueW(buf, key, ctypes.byref(vp), ctypes.byref(vl)):
+            return ""
+        return ctypes.wstring_at(vp.value).rstrip("\0")
+    except Exception:
+        return ""
+
+
+def repair_icon() -> dict:
+    """把「任务栏 / 任务管理器图标变回默认」的善后一次做完：
+    ① 缺失或没改写过的 launchmenu.exe 重建；② 快捷方式重写 AUMID；
+    ③ AppData 的图标文件补齐；④ 刷新图标缓存。"""
+    steps, errors = [], []
+    no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    py_dir = os.path.dirname(sys.executable)
+    exe = os.path.join(py_dir, "launchmenu.exe")
+
+    # ① 启动器本体
+    try:
+        if os.path.isfile(exe) and _exe_description(exe).strip() == "启动菜单":
+            steps.append("exe-ok")
+        else:
+            script = os.path.join(BASE, "tools", "make-app-exe.py")
+            if not os.path.isfile(script):
+                errors.append("缺少 tools/make-app-exe.py")
+            else:
+                r = subprocess.run([sys.executable, script], stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, timeout=180, creationflags=no_win)
+                out = _decode_out(r.stdout or b"")
+                if r.returncode == 0:
+                    steps.append("exe")
+                else:
+                    errors.append("重建启动器本体失败：" + out.strip()[-200:])
+    except Exception as e:
+        errors.append("重建启动器本体失败：" + str(e))
+
+    # ② 快捷方式的 AUMID
+    try:
+        ps1 = os.path.join(BASE, "tools", "set-aumid.ps1")
+        if os.path.isfile(ps1):
+            r = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1],
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120, creationflags=no_win)
+            out = _decode_out(r.stdout or b"")
+            if "AUMID set" in out:
+                steps.append("aumid")
+            else:
+                errors.append("没有找到可写入的快捷方式（桌面 / 任务栏）")
+        else:
+            errors.append("缺少 tools/set-aumid.ps1")
+    except Exception as e:
+        errors.append("写入快捷方式失败：" + str(e))
+
+    # ③ AppData 里的图标文件
+    try:
+        src_ico = os.path.join(BASE, "icon.ico")
+        dst_dir = os.path.join(os.environ.get("LOCALAPPDATA", ""), "StartMenu")
+        dst_ico = os.path.join(dst_dir, "launchmenu.ico")
+        if os.path.isfile(src_ico):
+            os.makedirs(dst_dir, exist_ok=True)
+            if not os.path.isfile(dst_ico):
+                import shutil as _sh
+                _sh.copyfile(src_ico, dst_ico)
+                steps.append("ico")
+    except Exception as e:
+        errors.append("补齐图标文件失败：" + str(e))
+
+    # ④ 刷新图标缓存
+    try:
+        subprocess.run(["ie4uinit.exe", "-show"], timeout=20, creationflags=no_win)
+        steps.append("cache")
+    except Exception:
+        pass
+
+    log("repair_icon: steps=%s errors=%s" % (steps, errors))
+    return {"ok": not errors, "steps": steps, "errors": errors}
+
+
 def run_build_at(root: str) -> tuple[bool, str]:
     """按指定根目录重跑 build.ps1"""
     script = os.path.join(BASE, "build.ps1")
@@ -268,7 +363,7 @@ LIB_JSON = os.path.join(DATA, "library.json")
 
 
 # ============ 版本与更新检查 ============
-APP_VERSION = "1.8.6"
+APP_VERSION = "1.8.7"
 REPO_SLUG = "Doc-Quin/shortcut-launcher"
 REPO_URL = "https://github.com/" + REPO_SLUG
 
@@ -1604,6 +1699,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/activate":
             self._json({"ok": bool(bring_to_front())})
+            return
+        if path == "/api/fix-icon":
+            self._json(repair_icon())
             return
 
         if path == "/api/upload-bg":

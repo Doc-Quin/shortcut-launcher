@@ -359,7 +359,7 @@ window.onerror = function (m, src, line) {
             <input type="checkbox" id="opt-fav">
             <span class="knob"></span>
           </label>
-          <span class="bghint" style="margin:0 0 0 10px;">开启后：用得多的排前面，其余按名称首字母（中文按拼音）</span>
+          <span class="bghint" style="margin:0 0 0 10px;">开启后：用得多的排前面，其余按名称 A-Z 排序</span>
         </div>
       </section>
 
@@ -389,7 +389,7 @@ window.onerror = function (m, src, line) {
       </section>
 
       <section class="sblock">
-        <div class="sbtitle">彩蛋</div>
+        <div class="sbtitle egg-title">彩蛋！</div>
         <div class="srow togrow">
           <label for="opt-cool">超级酷炫！</label>
           <label class="switch">
@@ -401,8 +401,9 @@ window.onerror = function (m, src, line) {
       </section>
 
       <section class="sblock">
+        <div class="sbtitle">音乐</div>
         <div class="srow togrow">
-          <label for="music-toggle">音乐</label>
+          <label for="music-toggle">音乐栏</label>
           <label class="switch">
             <input type="checkbox" id="music-toggle">
             <span class="knob"></span>
@@ -457,6 +458,14 @@ window.onerror = function (m, src, line) {
           <button class="sbtn ghost" id="op-reset">恢复默认设置</button>
         </div>
         <div class="bghint">把全部设置恢复到默认值（背景、样式、语言、音乐等）</div>
+      </section>
+
+      <section class="sblock">
+        <div class="sbtitle">维护</div>
+        <div class="oprow">
+          <button class="sbtn ghost" id="fix-icon">修复图标</button>
+        </div>
+        <div class="bghint">任务栏或任务管理器图标变回默认时点一下：重建启动器本体、重写快捷方式标识、刷新图标缓存</div>
       </section>
 
       <section class="sblock">
